@@ -1,0 +1,33 @@
+.DS_Store
+.idea/
+
+# Rust
+/target
+Cargo.lock
+
+# Research
+/spec
+
+# Coverage
+*.profraw
+*.profdata
+lcov.info
+coverage.txt
+
+# AI
+.claude/
+.codex/
+.serena/
+CLAUDE.md
+AGENTS.md
+
+# Logs
+*.log
+
+# Editor
+*.swp
+*.swo
+*~
+
+# Temporary
+/tmp

@@ -1,0 +1,13 @@
+//! Simulation test modules.
+//!
+//! See README.md for test architecture and conventions.
+
+mod simulation {
+    // Domain tests (theoretical frameworks)
+    mod affect;
+
+    // System tests
+    mod entity;
+    mod mental_health;
+    mod time;
+}
