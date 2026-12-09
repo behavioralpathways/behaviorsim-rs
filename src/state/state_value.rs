@@ -6,11 +6,60 @@
 //! - An optional decay half-life (how quickly delta returns to zero)
 //! - Optional bounds (min/max for the effective value)
 
+use crate::enums::Species;
 use crate::types::Duration;
 use serde::{Deserialize, Serialize};
 
 /// Chronic deltas decay more slowly than acute deltas.
 const CHRONIC_HALF_LIFE_MULTIPLIER: u64 = 4;
+
+/// A species' psychological clock (owner Q1): every decay runs on
+/// `elapsed × Species::time_scale()` (80 / lifespan in years; exactly 1.0 for
+/// humans), so a dog's deltas halve in `half_life / time_scale` of real time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SpeciesClock {
+    time_scale: f64,
+}
+
+impl SpeciesClock {
+    /// The clock of `species` (the one source of the time scale).
+    #[must_use]
+    pub(crate) fn of(species: &Species) -> Self {
+        SpeciesClock {
+            time_scale: f64::from(species.time_scale()),
+        }
+    }
+
+    /// Real elapsed time as the species experiences it, in the unit given.
+    /// The one place decay time is scaled.
+    #[must_use]
+    pub(crate) fn elapsed(self, real_elapsed: f64) -> f64 {
+        real_elapsed * self.time_scale
+    }
+
+    /// Real time the species takes to live through `experienced` (the inverse
+    /// of [`elapsed`](Self::elapsed)), to the second.
+    #[must_use]
+    pub(crate) fn real_time_for(self, experienced: Duration) -> Duration {
+        let real_seconds = self.real_elapsed(experienced.as_seconds() as f64);
+        Duration::seconds(real_seconds.round() as u64)
+    }
+
+    /// [`real_time_for`](Self::real_time_for) in any unit, unrounded.
+    #[must_use]
+    pub(crate) fn real_elapsed(self, experienced: f64) -> f64 {
+        experienced / self.time_scale
+    }
+}
+
+/// Fraction of a delta left after `elapsed_seconds`: `0.5^(elapsed / half_life)`.
+///
+/// The one decay formula used by forward decay and by `state_at` superposition.
+/// Negative `elapsed_seconds` gives growth (exact reversal of decay).
+#[must_use]
+pub(crate) fn half_life_decay_factor(elapsed_seconds: f64, half_life: Duration) -> f64 {
+    0.5_f64.powf(elapsed_seconds / half_life.as_seconds() as f64)
+}
 
 /// A psychological state value with base, delta, and decay behavior.
 ///
@@ -44,11 +93,6 @@ pub struct StateValue {
 
     /// Maximum bound for effective value.
     max_bound: f32,
-
-    /// Whether this state has been affected by feedback loop effects.
-    /// When true, the delta cannot be reversed because feedback loops
-    /// are cumulative and non-linear processes.
-    feedback_loop_affected: bool,
 }
 
 impl StateValue {
@@ -69,7 +113,6 @@ impl StateValue {
             decay_half_life: Some(Duration::days(7)),
             min_bound: 0.0,
             max_bound: 1.0,
-            feedback_loop_affected: false,
         }
     }
 
@@ -91,7 +134,6 @@ impl StateValue {
             decay_half_life: None,
             min_bound: 0.0,
             max_bound: 1.0,
-            feedback_loop_affected: false,
         }
     }
 
@@ -194,33 +236,6 @@ impl StateValue {
         self.decay_half_life.is_some()
     }
 
-    /// Returns true if this state has been affected by feedback loop effects.
-    ///
-    /// When a feedback loop (e.g., stress spiral, depression spiral) has
-    /// contributed to this state's delta, the state cannot be reversed
-    /// because feedback loops are cumulative and non-linear processes.
-    #[must_use]
-    pub fn is_feedback_loop_affected(&self) -> bool {
-        self.feedback_loop_affected
-    }
-
-    /// Marks this state as affected by feedback loop effects.
-    ///
-    /// This should be called when a feedback loop (e.g., stress spiral,
-    /// depression spiral) contributes to this state's delta. Once marked,
-    /// the state's delta cannot be reversed.
-    pub fn mark_feedback_loop_affected(&mut self) {
-        self.feedback_loop_affected = true;
-    }
-
-    /// Clears the feedback loop affected flag.
-    ///
-    /// This is typically only used during testing or when resetting state.
-    /// Use with caution as it allows reversal of potentially non-reversible changes.
-    pub fn clear_feedback_loop_affected(&mut self) {
-        self.feedback_loop_affected = false;
-    }
-
     /// Returns the effective value (base + delta), clamped to bounds.
     ///
     #[must_use]
@@ -289,44 +304,35 @@ impl StateValue {
         self.chronic_delta = 0.0;
     }
 
-    /// Applies decay to the delta value over the specified duration.
-    ///
-    /// Uses exponential decay based on the half-life.
-    /// After one half-life, delta is reduced to half its value.
-    ///
-    /// If this StateValue has no decay (half-life is None), this method
-    /// does nothing - the delta remains unchanged.
-    ///
-    /// This method takes raw duration. Time scaling should be applied
-    /// by the caller if needed.
-    ///
-    /// # Arguments
-    ///
-    /// * `elapsed` - The time duration over which to decay
-    ///
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        // If no decay half-life, delta never decays
-        let half_life = match self.decay_half_life {
-            Some(hl) => hl,
-            None => return,
-        };
+    /// Returns the acute part of delta (excludes the chronic part).
+    #[must_use]
+    pub(crate) fn acute_delta(&self) -> f32 {
+        self.delta
+    }
 
-        if half_life.is_zero() || elapsed.is_zero() {
-            return;
-        }
+    /// Half-life of the chronic part: the acute half-life times the chronic multiplier.
+    #[must_use]
+    pub(crate) fn chronic_decay_half_life(&self) -> Option<Duration> {
+        self.decay_half_life
+            .map(|half_life| half_life * CHRONIC_HALF_LIFE_MULTIPLIER)
+    }
 
-        // Calculate decay factor using exponential decay
-        // factor = 0.5^(elapsed / half_life)
-        let elapsed_seconds = elapsed.as_seconds() as f64;
-        let half_life_seconds = half_life.as_seconds() as f64;
+    /// Lower bound applied to the effective value.
+    #[must_use]
+    pub(crate) fn min_bound(&self) -> f32 {
+        self.min_bound
+    }
 
-        let decay_factor = 0.5_f64.powf(elapsed_seconds / half_life_seconds);
-        self.delta *= decay_factor as f32;
+    /// Upper bound applied to the effective value.
+    #[must_use]
+    pub(crate) fn max_bound(&self) -> f32 {
+        self.max_bound
+    }
 
-        let chronic_half_life = half_life * CHRONIC_HALF_LIFE_MULTIPLIER;
-        let chronic_half_life_seconds = chronic_half_life.as_seconds() as f64;
-        let chronic_decay_factor = 0.5_f64.powf(elapsed_seconds / chronic_half_life_seconds);
-        self.chronic_delta *= chronic_decay_factor as f32;
+    /// Replaces both delta buckets without touching base or bounds.
+    pub(crate) fn set_acute_and_chronic_deltas(&mut self, acute: f32, chronic: f32) {
+        self.delta = acute;
+        self.chronic_delta = chronic;
     }
 
     /// Resets delta to zero.
@@ -395,23 +401,6 @@ mod tests {
     }
 
     #[test]
-    fn chronic_delta_decays_slower_than_acute() {
-        let mut value = StateValue::new(0.5)
-            .with_decay_half_life(Duration::days(1))
-            .with_delta(0.4);
-        value.add_chronic_delta(0.4);
-
-        value.apply_decay(Duration::days(1));
-
-        let acute_expected = 0.4 * 0.5;
-        let chronic_decay = 0.5_f64.powf(1.0 / 4.0) as f32;
-        let chronic_expected = 0.4 * chronic_decay;
-        let expected_total = acute_expected + chronic_expected;
-
-        assert!((value.delta() - expected_total).abs() < 0.01);
-    }
-
-    #[test]
     fn state_value_decay_is_species_independent() {
         // This test verifies that StateValue stores raw half-life
         // and does NOT apply time scaling internally.
@@ -431,52 +420,6 @@ mod tests {
 
         // The half-life stored is raw days, not scaled
         assert_eq!(value1.decay_half_life().unwrap().as_days(), 3);
-    }
-
-    #[test]
-    fn decay_halves_delta_after_half_life() {
-        let mut value = StateValue::new(0.5)
-            .with_delta(0.4)
-            .with_decay_half_life(Duration::days(3));
-
-        value.apply_decay(Duration::days(3));
-
-        // Delta should be halved (within tolerance for floating point)
-        assert!((value.delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn decay_quarter_after_two_half_lives() {
-        let mut value = StateValue::new(0.5)
-            .with_delta(0.4)
-            .with_decay_half_life(Duration::days(3));
-
-        value.apply_decay(Duration::days(6));
-
-        // Delta should be quartered (0.5^2 = 0.25)
-        assert!((value.delta() - 0.1).abs() < 0.01);
-    }
-
-    #[test]
-    fn decay_with_zero_elapsed() {
-        let mut value = StateValue::new(0.5).with_delta(0.4);
-        let original_delta = value.delta();
-
-        value.apply_decay(Duration::zero());
-
-        assert!((value.delta() - original_delta).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn decay_with_zero_half_life() {
-        let mut value = StateValue::new(0.5)
-            .with_delta(0.4)
-            .with_decay_half_life(Duration::zero());
-
-        let original_delta = value.delta();
-        value.apply_decay(Duration::days(1));
-
-        assert!((value.delta() - original_delta).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -560,19 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn no_decay_value_never_decays() {
-        let mut value = StateValue::new_no_decay(0.0).with_delta(0.5);
-
-        // Apply decay over a very long time
-        value.apply_decay(Duration::years(100));
-
-        // Delta should remain unchanged
-        assert!((value.delta() - 0.5).abs() < f32::EPSILON);
-        assert!(!value.decays());
-        assert!(value.decay_half_life().is_none());
-    }
-
-    #[test]
     fn with_no_decay_removes_half_life() {
         let value = StateValue::new(0.5)
             .with_decay_half_life(Duration::days(7))
@@ -608,60 +538,6 @@ mod tests {
         assert!((value.base() - 0.7).abs() < f32::EPSILON);
     }
 
-    // --- Feedback loop affected flag tests ---
-
-    #[test]
-    fn new_value_not_feedback_affected() {
-        let value = StateValue::new(0.5);
-        assert!(!value.is_feedback_loop_affected());
-    }
-
-    #[test]
-    fn mark_feedback_loop_affected() {
-        let mut value = StateValue::new(0.5);
-        value.mark_feedback_loop_affected();
-        assert!(value.is_feedback_loop_affected());
-    }
-
-    #[test]
-    fn clear_feedback_loop_affected() {
-        let mut value = StateValue::new(0.5);
-        value.mark_feedback_loop_affected();
-        assert!(value.is_feedback_loop_affected());
-
-        value.clear_feedback_loop_affected();
-        assert!(!value.is_feedback_loop_affected());
-    }
-
-    #[test]
-    fn feedback_flag_preserved_in_clone() {
-        let mut value = StateValue::new(0.5);
-        value.mark_feedback_loop_affected();
-
-        let cloned = value.clone();
-        assert!(cloned.is_feedback_loop_affected());
-    }
-
-    #[test]
-    fn feedback_flag_in_equality() {
-        let mut value1 = StateValue::new(0.5);
-        let mut value2 = StateValue::new(0.5);
-
-        assert_eq!(value1, value2);
-
-        value1.mark_feedback_loop_affected();
-        assert_ne!(value1, value2);
-
-        value2.mark_feedback_loop_affected();
-        assert_eq!(value1, value2);
-    }
-
-    #[test]
-    fn no_decay_value_not_feedback_affected() {
-        let value = StateValue::new_no_decay(0.5);
-        assert!(!value.is_feedback_loop_affected());
-    }
-
     #[test]
     fn set_decay_half_life() {
         let mut value = StateValue::new_no_decay(0.5);
@@ -671,4 +547,20 @@ mod tests {
         assert_eq!(value.decay_half_life().unwrap().as_days(), 5);
         assert!(value.decays());
     }
+
+    #[test]
+    fn species_clock_scales_elapsed_time_by_species_time_scale() {
+        let human = SpeciesClock::of(&Species::Human);
+        let dog = SpeciesClock::of(&Species::Dog);
+        assert!((human.elapsed(3600.0) - 3600.0).abs() < f64::EPSILON);
+        let dog_scale = f64::from(Species::Dog.time_scale());
+        assert!((dog.elapsed(3600.0) - 3600.0 * dog_scale).abs() < 1e-9);
+        assert_eq!(
+            human.real_time_for(Duration::hours(12)),
+            Duration::hours(12)
+        );
+        let dog_real = dog.real_time_for(Duration::hours(12)).as_seconds() as f64;
+        assert!((dog_real - 43_200.0 / dog_scale).abs() <= 0.5);
+    }
+
 }

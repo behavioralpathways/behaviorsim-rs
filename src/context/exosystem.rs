@@ -236,7 +236,8 @@ mod tests {
         let exo = ExosystemContext::default();
         for path in ExosystemPath::all() {
             let value = exo.get_value(&path);
-            assert!(value >= 0.0 && value <= 1.0);
+            assert!(value >= 0.0);
+            assert!(value <= 1.0);
         }
     }
 

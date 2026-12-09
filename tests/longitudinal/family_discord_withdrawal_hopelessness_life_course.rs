@@ -17,6 +17,7 @@ use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::{ComputedState, Simulation};
 use behaviorsim_rs::state::{MentalHealth, SocialCognition};
 use behaviorsim_rs::types::{Duration, EntityId, MicrosystemId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 const ANCHOR_AGE: u64 = 24;
 
@@ -87,7 +88,7 @@ fn add_events(
     events: &[(Duration, EventType, f64)],
 ) {
     for (offset, event_type, severity) in events {
-        let event = EventBuilder::new(*event_type)
+        let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), simulation.all_events().count() + 1)).unwrap(), *event_type)
             .target(target.clone())
             .severity(*severity)
             .timestamp(*offset)

@@ -30,6 +30,7 @@ use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
 use behaviorsim_rs::GroupId;
+use behaviorsim_rs::types::EventId;
 
 const LEADER_AGE: u64 = 45;
 /// Creates the cult leader entity.
@@ -78,7 +79,7 @@ fn apply_love_bombing_phase(
 ) {
     for follower_id in followers.iter() {
         // Month 1: Intense inclusion (love bombing)
-        let event = EventBuilder::new(EventType::ExperienceInclusionPeer)
+        let event = EventBuilder::new(EventId::new(format!("experience_inclusion_peer_1_{follower_id}")).unwrap(), EventType::ExperienceInclusionPeer)
             .source(leader_id.clone())
             .target(follower_id.clone())
             .severity(0.8)
@@ -91,7 +92,7 @@ fn apply_love_bombing_phase(
         sim.add_event(event, reference + Duration::months(1));
 
         // Month 2: More inclusion, belonging
-        let event = EventBuilder::new(EventType::ExperienceInclusionPeer)
+        let event = EventBuilder::new(EventId::new(format!("experience_inclusion_peer_2_{follower_id}")).unwrap(), EventType::ExperienceInclusionPeer)
             .source(leader_id.clone())
             .target(follower_id.clone())
             .severity(0.8)
@@ -104,7 +105,7 @@ fn apply_love_bombing_phase(
         sim.add_event(event, reference + Duration::months(2));
 
         // Month 3: Achievement (feeling valued)
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
+        let event = EventBuilder::new(EventId::new(format!("achieve_goal_major_1_{follower_id}")).unwrap(), EventType::AchieveGoalMajor)
             .source(leader_id.clone())
             .target(follower_id.clone())
             .severity(0.7)
@@ -126,7 +127,7 @@ fn apply_establishing_control_phase(
 ) {
     for follower_id in followers.iter() {
         // Month 5: Family conflict (begin isolation)
-        let event = EventBuilder::new(EventType::ExperienceConflictFamily)
+        let event = EventBuilder::new(EventId::new(format!("experience_conflict_family_1_{follower_id}")).unwrap(), EventType::ExperienceConflictFamily)
             .target(follower_id.clone())
             .severity(0.6)
             .timestamp(Duration::months(5))
@@ -135,7 +136,7 @@ fn apply_establishing_control_phase(
         sim.add_event(event, reference + Duration::months(5));
 
         // Month 7: Betrayal from outside (manufactured distrust)
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust)
+        let event = EventBuilder::new(EventId::new(format!("experience_betrayal_trust_1_{follower_id}")).unwrap(), EventType::ExperienceBetrayalTrust)
             .source(leader_id.clone())
             .target(follower_id.clone())
             .severity(0.5)
@@ -148,7 +149,7 @@ fn apply_establishing_control_phase(
         sim.add_event(event, reference + Duration::months(7));
 
         // Month 9: Exclusion from outside groups (cut off)
-        let event = EventBuilder::new(EventType::ExperienceExclusionGroup)
+        let event = EventBuilder::new(EventId::new(format!("experience_exclusion_group_1_{follower_id}")).unwrap(), EventType::ExperienceExclusionGroup)
             .target(follower_id.clone())
             .severity(0.7)
             .payload(EventPayload::SocialExclusion {
@@ -161,7 +162,7 @@ fn apply_establishing_control_phase(
         sim.add_event(event, reference + Duration::months(9));
 
         // Month 11: Family rejection (or perceived rejection)
-        let event = EventBuilder::new(EventType::ExperienceRejectionFamily)
+        let event = EventBuilder::new(EventId::new(format!("experience_rejection_family_1_{follower_id}")).unwrap(), EventType::ExperienceRejectionFamily)
             .target(follower_id.clone())
             .severity(0.7)
             .timestamp(Duration::months(11))
@@ -181,7 +182,7 @@ fn apply_escalating_control_phase(
 ) {
     for follower_id in followers.iter() {
         // Month 14: Financial strain (exploitation begins)
-        let event = EventBuilder::new(EventType::ExperienceStrainFinancial)
+        let event = EventBuilder::new(EventId::new(format!("experience_strain_financial_1_{follower_id}")).unwrap(), EventType::ExperienceStrainFinancial)
             .target(follower_id.clone())
             .severity(0.8)
             .timestamp(Duration::months(14))
@@ -190,7 +191,7 @@ fn apply_escalating_control_phase(
         sim.add_event(event, reference + Duration::months(14));
 
         // Month 16: Chronic isolation (cut off from world)
-        let event = EventBuilder::new(EventType::ExperienceIsolationChronic)
+        let event = EventBuilder::new(EventId::new(format!("experience_isolation_chronic_1_{follower_id}")).unwrap(), EventType::ExperienceIsolationChronic)
             .target(follower_id.clone())
             .severity(0.9)
             .timestamp(Duration::months(16))
@@ -199,7 +200,7 @@ fn apply_escalating_control_phase(
         sim.add_event(event, reference + Duration::months(16));
 
         // Month 18: Public humiliation (confession sessions)
-        let event = EventBuilder::new(EventType::ExperienceHumiliationPublic)
+        let event = EventBuilder::new(EventId::new(format!("experience_humiliation_public_1_{follower_id}")).unwrap(), EventType::ExperienceHumiliationPublic)
             .source(leader_id.clone())
             .target(follower_id.clone())
             .severity(0.7)
@@ -213,7 +214,7 @@ fn apply_escalating_control_phase(
         sim.add_event(event, reference + Duration::months(18));
 
         // Month 20: Public shaming (punishing doubters)
-        let event = EventBuilder::new(EventType::ExperienceShamingPublic)
+        let event = EventBuilder::new(EventId::new(format!("experience_shaming_public_1_{follower_id}")).unwrap(), EventType::ExperienceShamingPublic)
             .source(leader_id.clone())
             .target(follower_id.clone())
             .severity(0.7)
@@ -223,7 +224,7 @@ fn apply_escalating_control_phase(
         sim.add_event(event, reference + Duration::months(20));
 
         // Month 22: Interpersonal conflict (infighting)
-        let event = EventBuilder::new(EventType::ExperienceConflictInterpersonal)
+        let event = EventBuilder::new(EventId::new(format!("experience_conflict_interpersonal_1_{follower_id}")).unwrap(), EventType::ExperienceConflictInterpersonal)
             .target(follower_id.clone())
             .severity(0.6)
             .timestamp(Duration::months(22))
@@ -243,7 +244,7 @@ fn apply_total_control_phase(
 ) {
     for follower_id in followers.iter() {
         // Month 26: Mortality awareness (apocalyptic messaging)
-        let event = EventBuilder::new(EventType::ExperienceAwarenessMortality)
+        let event = EventBuilder::new(EventId::new(format!("experience_awareness_mortality_1_{follower_id}")).unwrap(), EventType::ExperienceAwarenessMortality)
             .source(leader_id.clone())
             .target(follower_id.clone())
             .severity(0.8)
@@ -253,7 +254,7 @@ fn apply_total_control_phase(
         sim.add_event(event, reference + Duration::months(26));
 
         // Month 28: More isolation (total separation)
-        let event = EventBuilder::new(EventType::ExperienceIsolationChronic)
+        let event = EventBuilder::new(EventId::new(format!("experience_isolation_chronic_2_{follower_id}")).unwrap(), EventType::ExperienceIsolationChronic)
             .target(follower_id.clone())
             .severity(0.9)
             .timestamp(Duration::months(28))
@@ -262,7 +263,7 @@ fn apply_total_control_phase(
         sim.add_event(event, reference + Duration::months(28));
 
         // Month 30: Financial strain continues
-        let event = EventBuilder::new(EventType::ExperienceStrainFinancial)
+        let event = EventBuilder::new(EventId::new(format!("experience_strain_financial_2_{follower_id}")).unwrap(), EventType::ExperienceStrainFinancial)
             .target(follower_id.clone())
             .severity(0.8)
             .timestamp(Duration::months(30))
@@ -271,7 +272,7 @@ fn apply_total_control_phase(
         sim.add_event(event, reference + Duration::months(30));
 
         // Month 32: Non-suicidal self-harm drills (capability building)
-        let event = EventBuilder::new(EventType::EngageSelfharmNonsuicidal)
+        let event = EventBuilder::new(EventId::new(format!("engage_selfharm_nonsuicidal_1_{follower_id}")).unwrap(), EventType::EngageSelfharmNonsuicidal)
             .source(leader_id.clone())
             .target(follower_id.clone())
             .severity(0.7)
@@ -281,7 +282,7 @@ fn apply_total_control_phase(
         sim.add_event(event, reference + Duration::months(32));
 
         // Month 34: More mortality awareness (practice drills)
-        let event = EventBuilder::new(EventType::ExperienceAwarenessMortality)
+        let event = EventBuilder::new(EventId::new(format!("experience_awareness_mortality_2_{follower_id}")).unwrap(), EventType::ExperienceAwarenessMortality)
             .source(leader_id.clone())
             .target(follower_id.clone())
             .severity(0.9)

@@ -19,6 +19,7 @@ use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::Disposition;
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 const ANCHOR_AGE: u64 = 5;
 const END_AGE: u64 = 45;
@@ -250,7 +251,7 @@ fn add_event_target(
     event_type: EventType,
     severity: f64,
 ) {
-    let event = EventBuilder::new(event_type)
+    let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
         .target(target.clone())
         .severity(severity)
         .timestamp(Duration::years(age_years))
@@ -269,7 +270,7 @@ fn add_event_source(
     event_type: EventType,
     severity: f64,
 ) {
-    let event = EventBuilder::new(event_type)
+    let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
         .source(source.clone())
         .target(target.clone())
         .severity(severity)
@@ -288,7 +289,7 @@ fn add_event_source_at_time(
     event_type: EventType,
     severity: f64,
 ) {
-    let event = EventBuilder::new(event_type)
+    let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
         .source(source.clone())
         .target(target.clone())
         .severity(severity)

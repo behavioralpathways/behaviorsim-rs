@@ -13,6 +13,7 @@ use behaviorsim_rs::relationship::Direction;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::{Disposition, MentalHealth, SocialCognition};
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 fn add_event(
     sim: &mut Simulation,
@@ -23,7 +24,7 @@ fn add_event(
     severity: f64,
     payload: EventPayload,
 ) {
-    let mut builder = EventBuilder::new(event_type)
+    let mut builder = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
         .target(target.clone())
         .severity(severity)
         .payload(payload);

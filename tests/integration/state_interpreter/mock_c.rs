@@ -3,6 +3,7 @@ use behaviorsim_rs::enums::Species;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::StateInterpreter;
 use behaviorsim_rs::types::{EntityId, Timestamp};
+use behaviorsim_rs::enums::InterpretationKey;
 
 #[test]
 fn mock_c_neutral_baseline_person() {
@@ -24,15 +25,15 @@ fn mock_c_neutral_baseline_person() {
     let interpreter = StateInterpreter::from_state(state.individual_state());
 
     assert_eq!(
-        interpreter.interpretations().get("valence").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Valence).unwrap(),
         "feeling neutral"
     );
     assert_eq!(
-        interpreter.interpretations().get("arousal").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Arousal).unwrap(),
         "neutral energy level"
     );
     assert_eq!(
-        interpreter.interpretations().get("dominance").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Dominance).unwrap(),
         "feeling neutral control"
     );
 

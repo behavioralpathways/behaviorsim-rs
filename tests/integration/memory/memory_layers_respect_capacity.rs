@@ -9,6 +9,7 @@ use behaviorsim_rs::memory::{
     MemoryEntry, MemoryLayer, IMMEDIATE_CAPACITY, SHORT_TERM_CAPACITY,
 };
 use behaviorsim_rs::types::Duration;
+use behaviorsim_rs::types::MemoryId;
 
 /// Tests that immediate layer evicts when at capacity.
 #[test]
@@ -22,7 +23,7 @@ fn memory_layers_respect_capacity() {
     // Fill immediate layer to capacity with increasing salience
     for i in 0..IMMEDIATE_CAPACITY {
         let salience = (i as f32) / 10.0 + 0.1; // 0.1, 0.2, 0.3, ...
-        let entry = MemoryEntry::new(Duration::days(i as u64), format!("Memory {i}"))
+        let entry = MemoryEntry::new(MemoryId::new(format!("memory_1_{i}")).unwrap(), Duration::days(i as u64), format!("Memory {i}"))
             .with_salience(salience);
         entity.memories_mut().add(MemoryLayer::Immediate, entry);
     }
@@ -40,7 +41,7 @@ fn memory_layers_respect_capacity() {
 
     // Add one more with high salience
     let new_entry =
-        MemoryEntry::new(Duration::days(100), "New important memory").with_salience(0.95);
+        MemoryEntry::new(MemoryId::new("memory_2").unwrap(), Duration::days(100), "New important memory").with_salience(0.95);
     entity.memories_mut().add(MemoryLayer::Immediate, new_entry);
 
     // Should still be at capacity
@@ -69,14 +70,14 @@ fn short_term_layer_respects_capacity() {
     // Fill short-term layer to capacity
     for i in 0..SHORT_TERM_CAPACITY {
         let entry =
-            MemoryEntry::new(Duration::days(i as u64), format!("ST Memory {i}")).with_salience(0.5);
+            MemoryEntry::new(MemoryId::new(format!("memory_3_{i}")).unwrap(), Duration::days(i as u64), format!("ST Memory {i}")).with_salience(0.5);
         entity.memories_mut().add(MemoryLayer::ShortTerm, entry);
     }
 
     assert_eq!(entity.memories().short_term_count(), SHORT_TERM_CAPACITY);
 
     // Add one more
-    let new_entry = MemoryEntry::new(Duration::days(100), "New ST memory").with_salience(0.5);
+    let new_entry = MemoryEntry::new(MemoryId::new("memory_4").unwrap(), Duration::days(100), "New ST memory").with_salience(0.5);
     entity.memories_mut().add(MemoryLayer::ShortTerm, new_entry);
 
     // Should still be at capacity (oldest evicted due to tie on salience)
@@ -106,7 +107,7 @@ fn legacy_layer_has_no_capacity_limit() {
     let large_count = 100;
     for i in 0..large_count {
         let entry =
-            MemoryEntry::new(Duration::days(i as u64), format!("Legacy {i}")).with_salience(0.5);
+            MemoryEntry::new(MemoryId::new(format!("memory_5_{i}")).unwrap(), Duration::days(i as u64), format!("Legacy {i}")).with_salience(0.5);
         entity.memories_mut().add(MemoryLayer::Legacy, entry);
     }
 

@@ -9,6 +9,7 @@ use behaviorsim_rs::enums::{EventType, Species};
 use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::{ComputedState, Simulation};
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 const ANCHOR_AGE: u64 = 18;
 const TRAUMA_AGE: u64 = 19;
@@ -36,7 +37,7 @@ fn add_events(
     events: &[(u64, EventType, f64)],
 ) {
     for (age_years, event_type, severity) in events {
-        let event = EventBuilder::new(*event_type)
+        let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), *event_type)
             .target(target.clone())
             .severity(*severity)
             .build()

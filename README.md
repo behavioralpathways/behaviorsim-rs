@@ -18,6 +18,8 @@ A Rust crate that simulates how entities think, feel, relate, and change over ti
 - [Event System](getting-started.md#event-system) - Using and creating events
 - [Longitudinal Tests](tests/longitudinal/) - Complex multi-year simulation examples
 - [API Reference](api.md) - Complete API documentation
+- [Changelog](CHANGELOG.md) - What changed between versions
+- [Model Changes](docs/model-changes/) - Design decisions, expert sign-offs, and the log of every changed test value
 
 ## Development
 
@@ -28,7 +30,8 @@ git config core.hooksPath .githooks
 # Run tests
 make test
 
-# Run tests with coverage
+# Run tests with coverage (line, function, region, branch)
+# Needs the pinned nightly: rustup toolchain install nightly-2025-12-21 --component llvm-tools-preview
 make tests
 ```
 

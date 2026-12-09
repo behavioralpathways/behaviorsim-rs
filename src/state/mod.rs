@@ -31,26 +31,32 @@ mod person_characteristics;
 mod social_cognition;
 mod state_interpreter;
 mod state_value;
+mod state_value_dimension;
 
-pub use disposition::Disposition;
-pub use demand_characteristics::DemandCharacteristics;
 pub use attachment_style::AttachmentStyle;
+pub use demand_characteristics::DemandCharacteristics;
+pub use disposition::Disposition;
 pub use entity_model_config::EntityModelConfig;
 pub use formative::{
     age_plasticity, apply_formative_modifiers, combined_plasticity, cumulative_in_direction,
     effective_base_at, saturation_factor, sensitive_period_modifier, species_plasticity_modifier,
-    stability_coefficient, trait_modifier, BaseShiftRecord, CUMULATIVE_CAP, MAX_SINGLE_EVENT_SHIFT,
-    SATURATION_CONSTANT, SETTLING_DAYS, SEVERE_SHIFT_RETENTION, SEVERE_SHIFT_THRESHOLD,
+    stability_coefficient, trait_modifier, BaseShiftRecord, PersonalityShiftTally, CUMULATIVE_CAP,
+    MAX_SINGLE_EVENT_SHIFT, SATURATION_CONSTANT, SETTLING_DAYS, SEVERE_SHIFT_RETENTION,
+    SEVERE_SHIFT_THRESHOLD,
 };
 pub use hexaco::Hexaco;
 pub use individual_state::IndividualState;
 pub use mental_health::{
-    is_ac_present, ITSRiskLevel, MentalHealth, AC_PRESENCE_THRESHOLD,
-    HOPELESSNESS_THRESHOLD, ITSConvergence, PB_PRESENT_THRESHOLD, TB_PRESENT_THRESHOLD,
+    is_ac_present, ITSConvergence, ITSRiskLevel, MentalHealth, AC_PRESENCE_THRESHOLD,
+    HOPELESSNESS_THRESHOLD, PB_PRESENT_THRESHOLD, TB_PRESENT_THRESHOLD,
 };
 pub use mood::Mood;
 pub use needs::Needs;
 pub use person_characteristics::PersonCharacteristics;
 pub use social_cognition::SocialCognition;
 pub use state_interpreter::StateInterpreter;
+pub(crate) use state_value::{half_life_decay_factor, SpeciesClock};
 pub use state_value::StateValue;
+pub(crate) use state_value_dimension::{
+    state_value_dimension_for, StateValueDimension, ALL_STATE_VALUE_DIMENSIONS,
+};

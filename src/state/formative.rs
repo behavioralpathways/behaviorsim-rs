@@ -23,6 +23,7 @@
 use crate::enums::{HexacoPath, Species};
 use crate::types::Duration;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Maximum magnitude for a single formative event's base shift.
 pub const MAX_SINGLE_EVENT_SHIFT: f32 = 0.30;
@@ -358,32 +359,82 @@ fn enforce_cumulative_cap(proposed_shift: f32, existing_cumulative: f32) -> f32 
     }
 }
 
+/// How much formative shift a person has already taken on each trait, per
+/// direction: the input to diminishing returns ([`saturation_factor`]).
+///
+/// Optional on an entity; empty (every total 0) by default (owner Q22). A
+/// result converted with `ComputedState::into_starting_entity` carries the
+/// tally at its time; the caller may replace or reset it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PersonalityShiftTally {
+    upward: BTreeMap<HexacoPath, f32>,
+    downward: BTreeMap<HexacoPath, f32>,
+}
+
+impl PersonalityShiftTally {
+    /// An empty tally (no shift taken on any trait).
+    #[must_use]
+    pub fn new() -> Self {
+        PersonalityShiftTally::default()
+    }
+
+    /// Adds one applied shift: its size goes to the upward total when it is
+    /// positive, else to the downward total. Totals never go below 0.
+    pub fn record_shift(&mut self, trait_path: HexacoPath, applied_shift: f32) {
+        let side = if applied_shift > 0.0 {
+            &mut self.upward
+        } else {
+            &mut self.downward
+        };
+        *side.entry(trait_path).or_insert(0.0) += applied_shift.abs();
+    }
+
+    /// Total upward shift taken on `trait_path`.
+    #[must_use]
+    pub fn upward_total(&self, trait_path: HexacoPath) -> f32 {
+        self.upward.get(&trait_path).copied().unwrap_or(0.0)
+    }
+
+    /// Total downward shift taken on `trait_path` (as a size, never negative).
+    #[must_use]
+    pub fn downward_total(&self, trait_path: HexacoPath) -> f32 {
+        self.downward.get(&trait_path).copied().unwrap_or(0.0)
+    }
+
+    /// The total in the direction a requested shift would go (saturation input).
+    pub(crate) fn total_in_direction_of(
+        &self,
+        trait_path: HexacoPath,
+        requested_shift: f32,
+    ) -> f32 {
+        if requested_shift > 0.0 {
+            self.upward_total(trait_path)
+        } else {
+            self.downward_total(trait_path)
+        }
+    }
+}
+
 /// Computes the effective base value for a trait at a given timestamp.
 ///
-/// This is the core function for querying personality state. It sums
-/// all applicable base shifts with the anchor value.
+/// Applies the shifts one at a time, in the order given (time order), and
+/// clamps to -1.0..=1.0 after each one: a trait pushed to the limit stays
+/// there, and a later shift the other way starts from the limit (owner Q20).
 ///
 /// # Arguments
 ///
 /// * `anchor_value` - The original personality trait value
-/// * `shifts` - All base shift records for this trait
+/// * `shifts` - All base shift records for this trait, in time order
 /// * `query_timestamp` - The timestamp to compute the value for
-///
-/// # Returns
-///
-/// The effective base value, clamped to -1.0 to 1.0.
 #[must_use]
 pub fn effective_base_at(
     anchor_value: f32,
     shifts: &[BaseShiftRecord],
     query_timestamp: Duration,
 ) -> f32 {
-    let total_shift: f32 = shifts
-        .iter()
-        .map(|shift| shift.contribution_at(query_timestamp))
-        .sum();
-
-    (anchor_value + total_shift).clamp(-1.0, 1.0)
+    shifts.iter().fold(anchor_value, |value, shift| {
+        (value + shift.contribution_at(query_timestamp)).clamp(-1.0, 1.0)
+    })
 }
 
 /// Computes cumulative shifts in a specific direction (positive or negative).
@@ -852,6 +903,47 @@ mod tests {
 
         let result = effective_base_at(-0.9, &shifts, Duration::seconds(1000));
         assert!((result - (-1.0)).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn upward_shift_at_the_limit_is_clamped_and_a_later_downward_shift_starts_from_the_limit() {
+        let upward = BaseShiftRecord::new(Duration::seconds(0), HexacoPath::Openness, 0.10);
+        let downward = BaseShiftRecord::new(Duration::seconds(100), HexacoPath::Openness, -0.10);
+        let after_upward = effective_base_at(0.95, &[upward.clone()], Duration::seconds(50));
+        assert!((after_upward - 1.0).abs() < f32::EPSILON);
+        let after_both = effective_base_at(0.95, &[upward, downward], Duration::seconds(200));
+        assert!((after_both - 0.90).abs() < 1e-6);
+    }
+
+    #[test]
+    fn empty_tally_has_zero_totals() {
+        let tally = PersonalityShiftTally::new();
+        for trait_path in HexacoPath::all() {
+            assert!(tally.upward_total(trait_path).abs() < f32::EPSILON);
+            assert!(tally.downward_total(trait_path).abs() < f32::EPSILON);
+        }
+    }
+
+    #[test]
+    fn tally_records_size_of_each_shift_on_its_side() {
+        let mut tally = PersonalityShiftTally::new();
+        tally.record_shift(HexacoPath::Neuroticism, 0.2);
+        tally.record_shift(HexacoPath::Neuroticism, 0.1);
+        tally.record_shift(HexacoPath::Neuroticism, -0.15);
+        assert!((tally.upward_total(HexacoPath::Neuroticism) - 0.3).abs() < 1e-6);
+        assert!((tally.downward_total(HexacoPath::Neuroticism) - 0.15).abs() < 1e-6);
+        assert!((tally.total_in_direction_of(HexacoPath::Neuroticism, 0.5) - 0.3).abs() < 1e-6);
+        assert!((tally.total_in_direction_of(HexacoPath::Neuroticism, -0.5) - 0.15).abs() < 1e-6);
+        assert!(tally.upward_total(HexacoPath::Openness).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn tally_round_trips_through_json() {
+        let mut tally = PersonalityShiftTally::new();
+        tally.record_shift(HexacoPath::Agreeableness, -0.2);
+        let json = serde_json::to_string(&tally).unwrap();
+        let back: PersonalityShiftTally = serde_json::from_str(&json).unwrap();
+        assert_eq!(tally, back);
     }
 
     // Cumulative in direction tests

@@ -201,6 +201,45 @@ mod tests {
     }
 
     #[test]
+    fn negative_prc_without_interpersonal_hopelessness_does_not_return_betrayal_tag() {
+        let spec = create_spec_with_impact(EventImpact {
+            prc: -0.5,
+            interpersonal_hopelessness: 0.0,
+            ..Default::default()
+        });
+
+        let tags = derive_tags_from_impacts(&spec, 1.0);
+
+        assert!(!tags.contains(&MemoryTag::Betrayal));
+    }
+
+    #[test]
+    fn positive_valence_without_purpose_does_not_return_achievement_tag() {
+        let spec = create_spec_with_impact(EventImpact {
+            valence: 0.5,
+            purpose: 0.0,
+            ..Default::default()
+        });
+
+        let tags = derive_tags_from_impacts(&spec, 1.0);
+
+        assert!(!tags.contains(&MemoryTag::Achievement));
+    }
+
+    #[test]
+    fn positive_prc_without_reduced_loneliness_does_not_return_support_tag() {
+        let spec = create_spec_with_impact(EventImpact {
+            prc: 0.5,
+            loneliness: 0.0,
+            ..Default::default()
+        });
+
+        let tags = derive_tags_from_impacts(&spec, 1.0);
+
+        assert!(!tags.contains(&MemoryTag::Support));
+    }
+
+    #[test]
     fn high_aggression_returns_conflict_tag() {
         let spec = create_spec_with_impact(EventImpact {
             aggression: 0.5,

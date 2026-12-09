@@ -11,7 +11,7 @@ use crate::types::Duration;
 /// Alerts contain information about what triggered them, their severity,
 /// and when they occurred.
 ///
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Alert {
     /// The severity level of this alert.
     severity: AlertSeverity,
@@ -247,12 +247,13 @@ mod tests {
             format!("Suicidal desire at {:.2}", desire_value),
         );
 
-        assert!(matches!(
+        assert_eq!(
             alert.trigger(),
-            AlertTrigger::ThresholdExceeded(path, value)
-                if *path == StatePath::MentalHealth(MentalHealthPath::SuicidalDesire)
-                    && (*value - desire_value).abs() < f64::EPSILON
-        ));
+            &AlertTrigger::ThresholdExceeded(
+                StatePath::MentalHealth(MentalHealthPath::SuicidalDesire),
+                desire_value,
+            )
+        );
     }
 
     #[test]

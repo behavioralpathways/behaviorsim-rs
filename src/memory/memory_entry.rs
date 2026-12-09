@@ -5,16 +5,6 @@
 
 use crate::memory::{EmotionalSnapshot, MemorySource, MemoryTag};
 use crate::types::{Duration, EntityId, EventId, MemoryId, MicrosystemId};
-use uuid::Uuid;
-
-/// Generates a unique memory ID using UUID v4.
-///
-/// This matches the UUID pattern used for EntityId.
-fn generate_memory_id() -> MemoryId {
-    let uuid = Uuid::new_v4();
-    // Safe to unwrap because UUIDs are never empty
-    MemoryId::new(format!("mem_{uuid}")).unwrap()
-}
 
 /// A single memory entry representing a recorded experience.
 ///
@@ -22,7 +12,7 @@ fn generate_memory_id() -> MemoryId {
 /// participants, source, and effects. They are stored in memory layers
 /// and retrieved based on salience, mood congruence, tags, and context.
 ///
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct MemoryEntry {
     /// Unique identifier for this memory.
     id: MemoryId,
@@ -59,37 +49,17 @@ pub struct MemoryEntry {
 }
 
 impl MemoryEntry {
-    /// Creates a new memory entry with the given timestamp and summary.
+    /// Creates a new memory entry with the given ID, timestamp and summary.
     ///
-    /// The memory ID is automatically generated. Use builder methods to
-    /// set additional fields.
+    /// Use builder methods to set additional fields.
     ///
     /// # Arguments
     ///
+    /// * `id` - Caller-supplied memory ID
     /// * `timestamp` - Time since entity creation when memory formed
     /// * `summary` - One-sentence summary of the memory
     #[must_use]
-    pub fn new(timestamp: Duration, summary: impl Into<String>) -> Self {
-        MemoryEntry {
-            id: generate_memory_id(),
-            event_id: None,
-            timestamp,
-            participants: Vec::new(),
-            tags: Vec::new(),
-            source: MemorySource::default(),
-            source_confidence: MemorySource::default().confidence(),
-            emotional_snapshot: EmotionalSnapshot::default(),
-            salience: 0.5, // Default to mid-range salience
-            summary: summary.into(),
-            microsystem_context: None,
-        }
-    }
-
-    /// Creates a new memory entry with a specific ID.
-    ///
-    /// This is useful for testing or when loading memories from storage.
-    #[must_use]
-    pub fn with_id(id: MemoryId, timestamp: Duration, summary: impl Into<String>) -> Self {
+    pub fn new(id: MemoryId, timestamp: Duration, summary: impl Into<String>) -> Self {
         MemoryEntry {
             id,
             event_id: None,
@@ -99,7 +69,7 @@ impl MemoryEntry {
             source: MemorySource::default(),
             source_confidence: MemorySource::default().confidence(),
             emotional_snapshot: EmotionalSnapshot::default(),
-            salience: 0.5,
+            salience: 0.5, // Default to mid-range salience
             summary: summary.into(),
             microsystem_context: None,
         }
@@ -257,32 +227,6 @@ impl MemoryEntry {
         self.microsystem_context.as_ref() == Some(context)
     }
 
-    /// Applies salience decay over the given duration.
-    ///
-    /// Memory salience decays over time using an exponential decay formula.
-    /// The time_scale parameter adjusts the decay rate based on species:
-    /// - Human: time_scale = 1.0 (base rate)
-    /// - Dog: time_scale = 6.7 (6.7x faster decay)
-    ///
-    /// # Arguments
-    ///
-    /// * `duration` - The elapsed time
-    /// * `time_scale` - Species-based time scaling factor
-    /// * `half_life_days` - Days for salience to decay by half (default: 30 days)
-    ///
-    pub fn apply_salience_decay(
-        &mut self,
-        duration: Duration,
-        time_scale: f32,
-        half_life_days: f32,
-    ) {
-        // Decay formula: new_salience = salience * 2^(-t/half_life)
-        // where t is scaled elapsed time in days
-        let elapsed_days = duration.as_days() as f32 * time_scale;
-        let decay_factor = 0.5_f32.powf(elapsed_days / half_life_days);
-        self.salience = (self.salience * decay_factor).clamp(0.0, 1.0);
-    }
-
     /// Sets the salience directly (useful for testing or manual adjustments).
     ///
     /// Value is clamped to [0.0, 1.0].
@@ -302,14 +246,18 @@ mod tests {
         let context = MicrosystemId::new("work_001").unwrap();
         let snapshot = EmotionalSnapshot::new(0.5, 0.3, -0.2);
 
-        let entry = MemoryEntry::new(Duration::days(10), "Test memory")
-            .with_event_id(event_id.clone())
-            .with_participants(vec![participant.clone()])
-            .with_tags(vec![MemoryTag::Personal])
-            .with_source(MemorySource::Self_)
-            .with_emotional_snapshot(snapshot)
-            .with_salience(0.7)
-            .with_microsystem_context(context.clone());
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test memory",
+        )
+        .with_event_id(event_id.clone())
+        .with_participants(vec![participant.clone()])
+        .with_tags(vec![MemoryTag::Personal])
+        .with_source(MemorySource::Self_)
+        .with_emotional_snapshot(snapshot)
+        .with_salience(0.7)
+        .with_microsystem_context(context.clone());
 
         assert_eq!(entry.event_id(), Some(&event_id));
         assert_eq!(entry.participants().len(), 1);
@@ -326,7 +274,11 @@ mod tests {
 
     #[test]
     fn memory_entry_optional_event_id() {
-        let entry = MemoryEntry::new(Duration::days(10), "Memory without event");
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Memory without event",
+        );
         assert!(entry.event_id().is_none());
 
         let event_id = EventId::new("evt_001").unwrap();
@@ -335,52 +287,29 @@ mod tests {
     }
 
     #[test]
-    fn memory_entry_requires_memory_id() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test");
-        // ID should not be empty
-        assert!(!entry.id().as_str().is_empty());
-    }
-
-    #[test]
-    fn memory_entry_id_auto_generated() {
-        let entry1 = MemoryEntry::new(Duration::days(10), "Test 1");
-        let entry2 = MemoryEntry::new(Duration::days(10), "Test 2");
-
-        // Each entry should have a unique ID
-        assert_ne!(entry1.id(), entry2.id());
-    }
-
-    #[test]
-    fn memory_entry_id_uses_uuid_pattern() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test");
-        let id_str = entry.id().as_str();
-
-        // ID should start with "mem_"
-        assert!(id_str.starts_with("mem_"));
-
-        // The UUID portion should be after "mem_" and be 36 chars (standard UUID format)
-        let uuid_portion = &id_str[4..];
-        assert_eq!(uuid_portion.len(), 36);
-
-        // UUID format: 8-4-4-4-12 with hyphens
-        let parts: Vec<&str> = uuid_portion.split('-').collect();
-        assert_eq!(parts.len(), 5);
-        assert_eq!(parts[0].len(), 8);
-        assert_eq!(parts[1].len(), 4);
-        assert_eq!(parts[2].len(), 4);
-        assert_eq!(parts[3].len(), 4);
-        assert_eq!(parts[4].len(), 12);
+    fn memory_entry_keeps_caller_supplied_id() {
+        let id = MemoryId::new("mem_first_day_of_school").unwrap();
+        let entry = MemoryEntry::new(id.clone(), Duration::days(10), "Test");
+        assert_eq!(entry.id(), &id);
     }
 
     #[test]
     fn memory_entry_timestamp_is_duration() {
-        let entry = MemoryEntry::new(Duration::days(365), "One year later");
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(365),
+            "One year later",
+        );
         assert_eq!(entry.timestamp().as_days(), 365);
     }
 
     #[test]
     fn memory_entry_optional_microsystem_context() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test");
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        );
         assert!(entry.microsystem_context().is_none());
 
         let context = MicrosystemId::new("home_001").unwrap();
@@ -389,20 +318,17 @@ mod tests {
     }
 
     #[test]
-    fn with_id_sets_specific_id() {
-        let id = MemoryId::new("custom_id").unwrap();
-        let entry = MemoryEntry::with_id(id.clone(), Duration::days(10), "Test");
-        assert_eq!(entry.id(), &id);
-    }
-
-    #[test]
     fn add_participant_appends() {
         let p1 = EntityId::new("entity_001").unwrap();
         let p2 = EntityId::new("entity_002").unwrap();
 
-        let entry = MemoryEntry::new(Duration::days(10), "Test")
-            .add_participant(p1.clone())
-            .add_participant(p2.clone());
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .add_participant(p1.clone())
+        .add_participant(p2.clone());
 
         assert_eq!(entry.participants().len(), 2);
         assert!(entry.involves_participant(&p1));
@@ -411,9 +337,13 @@ mod tests {
 
     #[test]
     fn add_tag_appends() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test")
-            .add_tag(MemoryTag::Personal)
-            .add_tag(MemoryTag::Achievement);
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .add_tag(MemoryTag::Personal)
+        .add_tag(MemoryTag::Achievement);
 
         assert_eq!(entry.tags().len(), 2);
         assert!(entry.has_tag(MemoryTag::Personal));
@@ -422,32 +352,58 @@ mod tests {
 
     #[test]
     fn source_updates_confidence() {
-        let entry_self =
-            MemoryEntry::new(Duration::days(10), "Test").with_source(MemorySource::Self_);
+        let entry_self = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_source(MemorySource::Self_);
         assert!((entry_self.source_confidence() - 1.0).abs() < f32::EPSILON);
 
-        let entry_witness =
-            MemoryEntry::new(Duration::days(10), "Test").with_source(MemorySource::Witness);
+        let entry_witness = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_source(MemorySource::Witness);
         assert!((entry_witness.source_confidence() - 0.7).abs() < f32::EPSILON);
 
-        let entry_rumor =
-            MemoryEntry::new(Duration::days(10), "Test").with_source(MemorySource::Rumor);
+        let entry_rumor = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_source(MemorySource::Rumor);
         assert!((entry_rumor.source_confidence() - 0.4).abs() < f32::EPSILON);
     }
 
     #[test]
     fn salience_clamped() {
-        let entry_high = MemoryEntry::new(Duration::days(10), "Test").with_salience(1.5);
+        let entry_high = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_salience(1.5);
         assert!((entry_high.salience() - 1.0).abs() < f32::EPSILON);
 
-        let entry_low = MemoryEntry::new(Duration::days(10), "Test").with_salience(-0.5);
+        let entry_low = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_salience(-0.5);
         assert!(entry_low.salience().abs() < f32::EPSILON);
     }
 
     #[test]
     fn has_tag_returns_correct_result() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test")
-            .with_tags(vec![MemoryTag::Betrayal, MemoryTag::Personal]);
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_tags(vec![MemoryTag::Betrayal, MemoryTag::Personal]);
 
         assert!(entry.has_tag(MemoryTag::Betrayal));
         assert!(entry.has_tag(MemoryTag::Personal));
@@ -460,8 +416,12 @@ mod tests {
         let p2 = EntityId::new("entity_002").unwrap();
         let p3 = EntityId::new("entity_003").unwrap();
 
-        let entry = MemoryEntry::new(Duration::days(10), "Test")
-            .with_participants(vec![p1.clone(), p2.clone()]);
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_participants(vec![p1.clone(), p2.clone()]);
 
         assert!(entry.involves_participant(&p1));
         assert!(entry.involves_participant(&p2));
@@ -473,8 +433,12 @@ mod tests {
         let context1 = MicrosystemId::new("work_001").unwrap();
         let context2 = MicrosystemId::new("home_001").unwrap();
 
-        let entry =
-            MemoryEntry::new(Duration::days(10), "Test").with_microsystem_context(context1.clone());
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_microsystem_context(context1.clone());
 
         assert!(entry.is_in_context(&context1));
         assert!(!entry.is_in_context(&context2));
@@ -482,7 +446,11 @@ mod tests {
 
     #[test]
     fn is_in_context_false_when_no_context() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test");
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        );
         let context = MicrosystemId::new("work_001").unwrap();
 
         assert!(!entry.is_in_context(&context));
@@ -490,9 +458,13 @@ mod tests {
 
     #[test]
     fn clone() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test")
-            .with_salience(0.8)
-            .add_tag(MemoryTag::Personal);
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_salience(0.8)
+        .add_tag(MemoryTag::Personal);
 
         let cloned = entry.clone();
         assert_eq!(entry, cloned);
@@ -500,14 +472,22 @@ mod tests {
 
     #[test]
     fn debug_format() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test");
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        );
         let debug = format!("{:?}", entry);
         assert!(debug.contains("MemoryEntry"));
     }
 
     #[test]
     fn default_values() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test");
+        let entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(10),
+            "Test",
+        );
 
         // Default source is Self_
         assert_eq!(entry.source(), MemorySource::Self_);
@@ -529,53 +509,12 @@ mod tests {
     }
 
     #[test]
-    fn apply_salience_decay_halves_at_half_life() {
-        let mut entry = MemoryEntry::new(Duration::days(0), "Test").with_salience(0.8);
-
-        // After exactly one half-life (30 days), salience should be half
-        entry.apply_salience_decay(Duration::days(30), 1.0, 30.0);
-        assert!((entry.salience() - 0.4).abs() < 0.01);
-    }
-
-    #[test]
-    fn apply_salience_decay_respects_time_scale() {
-        // Human with time_scale 1.0
-        let mut human_memory = MemoryEntry::new(Duration::days(0), "Human").with_salience(0.8);
-        human_memory.apply_salience_decay(Duration::days(30), 1.0, 30.0);
-
-        // Dog with time_scale 6.7 decays much faster
-        let mut dog_memory = MemoryEntry::new(Duration::days(0), "Dog").with_salience(0.8);
-        dog_memory.apply_salience_decay(Duration::days(30), 6.7, 30.0);
-
-        // Human at 30 days should be at ~0.4 (one half-life)
-        assert!((human_memory.salience() - 0.4).abs() < 0.01);
-
-        // Dog at 30 days experiences 30 * 6.7 = 201 scaled days
-        // That's 201/30 = ~6.7 half-lives, so 0.8 * 0.5^6.7 = ~0.008
-        assert!(dog_memory.salience() < 0.02);
-    }
-
-    #[test]
-    fn apply_salience_decay_clamps_to_zero() {
-        let mut entry = MemoryEntry::new(Duration::days(0), "Test").with_salience(0.5);
-
-        // After many half-lives, salience should be effectively zero but clamped
-        entry.apply_salience_decay(Duration::days(1000), 1.0, 30.0);
-        assert!(entry.salience() >= 0.0);
-        assert!(entry.salience() < 0.001);
-    }
-
-    #[test]
-    fn apply_salience_decay_zero_duration_no_change() {
-        let mut entry = MemoryEntry::new(Duration::days(0), "Test").with_salience(0.7);
-
-        entry.apply_salience_decay(Duration::days(0), 1.0, 30.0);
-        assert!((entry.salience() - 0.7).abs() < f32::EPSILON);
-    }
-
-    #[test]
     fn set_salience_clamps() {
-        let mut entry = MemoryEntry::new(Duration::days(0), "Test");
+        let mut entry = MemoryEntry::new(
+            MemoryId::new("test_memory").unwrap(),
+            Duration::days(0),
+            "Test",
+        );
 
         entry.set_salience(1.5);
         assert!((entry.salience() - 1.0).abs() < f32::EPSILON);

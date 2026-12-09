@@ -9,6 +9,7 @@ use behaviorsim_rs::enums::{EventType, LifeStage, Species};
 use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 #[test]
 #[ignore]
@@ -72,7 +73,7 @@ fn lifespan_trajectory_with_many_events_looks_plausible() {
     ];
 
     for (age_years, event_type, severity) in events {
-        let event = EventBuilder::new(event_type)
+        let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
             .target(entity_id.clone())
             .severity(severity)
             .timestamp(Duration::years(u64::from(age_years)))

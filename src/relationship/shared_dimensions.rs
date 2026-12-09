@@ -231,22 +231,6 @@ impl SharedDimensions {
 
     // Decay
 
-    /// Applies decay to all shared dimensions over the specified duration.
-    ///
-    /// Note: History does not decay.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        let history = self.history_effective().clamp(0.0, 1.0) as f64;
-        let decay_scale = (1.0 - history).max(0.0);
-        let scaled_seconds = (elapsed.as_seconds() as f64 * decay_scale) as u64;
-        let scaled_elapsed = Duration::seconds(scaled_seconds);
-
-        self.affinity.apply_decay(scaled_elapsed);
-        self.respect.apply_decay(scaled_elapsed);
-        self.tension.apply_decay(scaled_elapsed);
-        self.intimacy.apply_decay(scaled_elapsed);
-        // History never decays
-    }
-
     /// Resets all deltas to zero.
     pub fn reset_deltas(&mut self) {
         self.affinity.reset_delta();
@@ -372,69 +356,6 @@ mod tests {
     }
 
     #[test]
-    fn affinity_decays_over_14_days() {
-        let mut shared = SharedDimensions::new();
-        shared.add_affinity_delta(0.4);
-        shared.apply_decay(Duration::days(14));
-        assert!((shared.affinity().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn tension_decays_over_7_days() {
-        let mut shared = SharedDimensions::new();
-        shared.add_tension_delta(0.4);
-        shared.apply_decay(Duration::days(7));
-        assert!((shared.tension().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn respect_decays_over_21_days() {
-        let mut shared = SharedDimensions::new();
-        shared.add_respect_delta(0.4);
-        shared.apply_decay(Duration::days(21));
-        assert!((shared.respect().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn intimacy_decays_over_30_days() {
-        let mut shared = SharedDimensions::new();
-        shared.add_intimacy_delta(0.4);
-        shared.apply_decay(Duration::days(30));
-        assert!((shared.intimacy().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn history_never_decays() {
-        let mut shared = SharedDimensions::new();
-        shared.add_history_delta(0.4);
-        shared.apply_decay(Duration::years(10));
-        assert!((shared.history().delta() - 0.4).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn history_scales_decay() {
-        let mut shared = SharedDimensions::new();
-        shared.add_affinity_delta(1.0);
-        shared.history_mut().set_base(0.5);
-
-        shared.apply_decay(Duration::days(14));
-
-        // With history at 0.5, decay should be slower than the 14-day half-life.
-        assert!(shared.affinity().delta() > 0.6);
-    }
-
-    #[test]
-    fn history_at_one_stops_decay() {
-        let mut shared = SharedDimensions::new();
-        shared.add_tension_delta(0.5);
-        shared.history_mut().set_base(1.0);
-
-        shared.apply_decay(Duration::days(30));
-
-        assert!((shared.tension().delta() - 0.5).abs() < f32::EPSILON);
-    }
-
-    #[test]
     fn reset_deltas_does_not_reset_history() {
         let mut shared = SharedDimensions::new();
         shared.add_affinity_delta(0.1);
@@ -484,15 +405,4 @@ mod tests {
         assert!(debug.contains("SharedDimensions"));
     }
 
-    #[test]
-    fn tension_decays_faster_than_affinity() {
-        let mut shared = SharedDimensions::new();
-        shared.add_tension_delta(0.4);
-        shared.add_affinity_delta(0.4);
-
-        shared.apply_decay(Duration::days(7));
-
-        // Tension should have decayed more
-        assert!(shared.tension().delta() < shared.affinity().delta());
-    }
 }

@@ -4,7 +4,7 @@
 //! specific details about the event. All field types use
 //! typed enums (no magic strings).
 
-use crate::types::{EntityId, GroupId, MicrosystemId, RelationshipId};
+use crate::types::{EntityId, GroupId, RelationshipId};
 use serde::{Deserialize, Serialize};
 
 /// Type-specific event data.
@@ -117,13 +117,6 @@ pub enum EventPayload {
         policy_area: PolicyArea,
         /// How favorable the change is (-1.0 to 1.0).
         favorability: f64,
-    },
-    /// Movement between microsystems.
-    ContextTransition {
-        /// Microsystem transitioning from.
-        from: MicrosystemId,
-        /// Microsystem transitioning to.
-        to: MicrosystemId,
     },
     /// Chronosystem-level event.
     HistoricalEvent {
@@ -751,9 +744,6 @@ mod tests {
             policy_area: PolicyArea::Healthcare,
             favorability: 0.5,
         };
-        let from = MicrosystemId::new("home").unwrap();
-        let to = MicrosystemId::new("work").unwrap();
-        let _ = EventPayload::ContextTransition { from, to };
         let _ = EventPayload::HistoricalEvent {
             event_type: HistoricalEventType::Pandemic,
             scope: HistoricalScope::Global,

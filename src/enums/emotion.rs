@@ -3,7 +3,7 @@
 //! This module defines the emotion categories associated with PAD
 //! (Pleasure-Arousal-Dominance) octants using the Mehrabian-Russell model.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Emotion category derived from PAD octants.
 ///
@@ -26,7 +26,7 @@ use std::collections::HashMap;
 /// | - | - | + | Bored |
 /// | - | - | - | Depressed |
 ///
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Emotion {
     /// V+ A+ D+ - Joyful, energetic, in-control.
     Exuberant,
@@ -169,7 +169,11 @@ impl Emotion {
     /// * `arousal` - Activation dimension (-1 to 1)
     /// * `dominance` - Control dimension (-1 to 1)
     #[must_use]
-    pub fn membership_from_pad(valence: f32, arousal: f32, dominance: f32) -> HashMap<Emotion, f64> {
+    pub fn membership_from_pad(
+        valence: f32,
+        arousal: f32,
+        dominance: f32,
+    ) -> BTreeMap<Emotion, f64> {
         const DISTANCE_SHARPNESS: f64 = 3.0;
         let pad = (valence as f64, arousal as f64, dominance as f64);
 
@@ -181,7 +185,7 @@ impl Emotion {
         }
 
         let weight_sum: f64 = weights.iter().map(|(_, w)| *w).sum();
-        let mut membership = HashMap::new();
+        let mut membership = BTreeMap::new();
         for (emotion, weight) in weights {
             membership.insert(emotion, weight / weight_sum);
         }
@@ -206,10 +210,7 @@ const OCTANT_CENTROIDS: [(Emotion, (f64, f64, f64)); 8] = [
     (Emotion::Depressed, (-0.5, -0.5, -0.5)),
 ];
 
-fn squared_distance(
-    pad: (f64, f64, f64),
-    centroid: (f64, f64, f64),
-) -> f64 {
+fn squared_distance(pad: (f64, f64, f64), centroid: (f64, f64, f64)) -> f64 {
     let dx = pad.0 - centroid.0;
     let dy = pad.1 - centroid.1;
     let dz = pad.2 - centroid.2;
@@ -414,7 +415,13 @@ mod tests {
     #[test]
     fn membership_includes_neutral_and_disgust() {
         let membership = Emotion::membership_from_pad(-0.2, 0.7, -0.3);
-        assert_eq!(membership.get(&Emotion::Neutral).copied().unwrap_or(1.0), 0.0);
-        assert_eq!(membership.get(&Emotion::Disgust).copied().unwrap_or(1.0), 0.0);
+        assert_eq!(
+            membership.get(&Emotion::Neutral).copied().unwrap_or(1.0),
+            0.0
+        );
+        assert_eq!(
+            membership.get(&Emotion::Disgust).copied().unwrap_or(1.0),
+            0.0
+        );
     }
 }

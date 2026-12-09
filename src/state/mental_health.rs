@@ -530,17 +530,6 @@ impl MentalHealth {
 
     // Decay
 
-    /// Applies decay to mental health dimensions over the specified duration.
-    ///
-    /// Note: Acquired Capability NEVER decays.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        self.depression.apply_decay(elapsed);
-        self.self_worth.apply_decay(elapsed);
-        self.hopelessness.apply_decay(elapsed);
-        self.interpersonal_hopelessness.apply_decay(elapsed);
-        // acquired_capability intentionally not decayed
-    }
-
     /// Resets deltas for decaying dimensions only.
     ///
     /// Note: AC delta is not reset as it's permanent.
@@ -613,10 +602,6 @@ mod tests {
         let mut mh = MentalHealth::new();
         mh.add_acquired_capability_delta(0.5);
 
-        // Apply decay over a very long time
-        mh.apply_decay(Duration::years(100));
-
-        // AC delta should remain unchanged
         assert!((mh.acquired_capability().delta() - 0.5).abs() < f32::EPSILON);
         assert!(!mh.acquired_capability().decays());
     }
@@ -843,21 +828,6 @@ mod tests {
     }
 
     #[test]
-    fn decay_does_not_affect_ac() {
-        let mut mh = MentalHealth::new();
-        mh.add_depression_delta(0.5);
-        mh.add_acquired_capability_delta(0.5);
-
-        mh.apply_decay(Duration::weeks(4));
-
-        // Depression should have decayed significantly
-        assert!(mh.depression().delta() < 0.3);
-
-        // AC should not have decayed at all
-        assert!((mh.acquired_capability().delta() - 0.5).abs() < f32::EPSILON);
-    }
-
-    #[test]
     fn reset_deltas_does_not_affect_ac() {
         let mut mh = MentalHealth::new();
         mh.add_depression_delta(0.5);
@@ -900,10 +870,14 @@ mod tests {
     #[test]
     fn threshold_constants_defined() {
         // Verify constants are accessible and reasonable
-        assert!(TB_PRESENT_THRESHOLD > 0.0 && TB_PRESENT_THRESHOLD <= 1.0);
-        assert!(PB_PRESENT_THRESHOLD > 0.0 && PB_PRESENT_THRESHOLD <= 1.0);
-        assert!(HOPELESSNESS_THRESHOLD > 0.0 && HOPELESSNESS_THRESHOLD <= 1.0);
-        assert!(AC_PRESENCE_THRESHOLD > 0.0 && AC_PRESENCE_THRESHOLD <= 1.0);
+        assert!(TB_PRESENT_THRESHOLD > 0.0);
+        assert!(TB_PRESENT_THRESHOLD <= 1.0);
+        assert!(PB_PRESENT_THRESHOLD > 0.0);
+        assert!(PB_PRESENT_THRESHOLD <= 1.0);
+        assert!(HOPELESSNESS_THRESHOLD > 0.0);
+        assert!(HOPELESSNESS_THRESHOLD <= 1.0);
+        assert!(AC_PRESENCE_THRESHOLD > 0.0);
+        assert!(AC_PRESENCE_THRESHOLD <= 1.0);
     }
 
     #[test]
@@ -959,6 +933,21 @@ mod tests {
             mh.its_risk_level(&social),
             ITSRiskLevel::BothPresentButNotConvergent
         );
+    }
+
+    #[test]
+    fn its_risk_level_is_capability_only_when_belonging_is_thwarted_but_burden_is_absent() {
+        let social = SocialCognition::new()
+            .with_loneliness_base(0.9)
+            .with_perceived_reciprocal_caring_base(0.1)
+            .with_perceived_liability_base(0.1)
+            .with_self_hate_base(0.1);
+
+        let mh = MentalHealth::new()
+            .with_interpersonal_hopelessness_base(0.9)
+            .with_acquired_capability_base(0.9);
+
+        assert_eq!(mh.its_risk_level(&social), ITSRiskLevel::CapabilityOnly);
     }
 
     #[test]

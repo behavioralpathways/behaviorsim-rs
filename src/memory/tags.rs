@@ -9,7 +9,7 @@ use std::fmt;
 /// Tags are used to categorize memories and enable efficient retrieval
 /// by category (e.g., finding all violence-related memories).
 ///
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 pub enum MemoryTag {
     /// Mission-related events.
     Mission,

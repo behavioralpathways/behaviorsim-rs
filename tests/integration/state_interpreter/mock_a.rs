@@ -3,6 +3,7 @@ use behaviorsim_rs::enums::Species;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::StateInterpreter;
 use behaviorsim_rs::types::{EntityId, Timestamp};
+use behaviorsim_rs::enums::InterpretationKey;
 
 #[test]
 fn mock_a_positive_well_adjusted_person() {
@@ -57,23 +58,23 @@ fn mock_a_positive_well_adjusted_person() {
     let interpreter = StateInterpreter::from_state(state.individual_state());
 
     assert_eq!(
-        interpreter.interpretations().get("valence").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Valence).unwrap(),
         "feeling very positive"
     );
     assert_eq!(
-        interpreter.interpretations().get("arousal").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Arousal).unwrap(),
         "moderately energized"
     );
     assert_eq!(
-        interpreter.interpretations().get("stress").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Stress).unwrap(),
         "feeling calm"
     );
     assert_eq!(
-        interpreter.interpretations().get("loneliness").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Loneliness).unwrap(),
         "feeling well-connected"
     );
     assert_eq!(
-        interpreter.interpretations().get("depression").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Depression).unwrap(),
         "not depressed"
     );
 

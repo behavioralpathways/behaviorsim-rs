@@ -9,6 +9,7 @@ use behaviorsim_rs::enums::{
 use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::{ComputedState, Simulation};
 use behaviorsim_rs::types::{Duration, EntityId, MicrosystemId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 const ANCHOR_AGE: u64 = 12;
 const END_AGE: u64 = 62;
@@ -112,7 +113,7 @@ fn add_event(
     severity: f64,
     microsystem_context: Option<&MicrosystemId>,
 ) {
-    let mut builder = EventBuilder::new(event_type)
+    let mut builder = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), simulation.all_events().count() + 1)).unwrap(), event_type)
         .target(target.clone())
         .severity(severity)
         .timestamp(Duration::years(age_years));
@@ -401,7 +402,7 @@ fn contextual_bounds_shape_emotional_expression_over_life() {
     let near_end_offsets = [7, 3, 1];
     for days_before_end in near_end_offsets {
         let near_end_age = Duration::years(END_AGE) - Duration::days(days_before_end);
-        let near_end_event = EventBuilder::new(EventType::GainPowerPersonal)
+        let near_end_event = EventBuilder::new(EventId::new(format!("gain_power_personal_1_{days_before_end}")).unwrap(), EventType::GainPowerPersonal)
             .target(threatened_id.clone())
             .severity(1.0)
             .timestamp(near_end_age)

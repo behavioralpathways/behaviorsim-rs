@@ -57,12 +57,6 @@ impl RelationshipSlot {
     pub fn get_attached(&self) -> Option<RelationshipId> {
         self.attached.clone()
     }
-
-    #[cfg(test)]
-    pub(crate) fn attach_for_test(&mut self, id: RelationshipId) {
-        self.attached = Some(id);
-    }
-
 }
 
 #[cfg(test)]

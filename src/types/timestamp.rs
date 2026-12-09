@@ -171,12 +171,54 @@ impl Timestamp {
         self.inner
     }
 
+    /// Whole seconds from `origin` to this time (negative when this is earlier).
+    #[must_use]
+    pub(crate) fn signed_seconds_since(&self, origin: Timestamp) -> i64 {
+        self.inner.signed_duration_since(origin.inner).num_seconds()
+    }
+
     /// Creates a timestamp from a NaiveDateTime.
     ///
     /// This is primarily for internal use or interoperability.
     #[must_use]
     pub fn from_naive_datetime(dt: NaiveDateTime) -> Self {
         Timestamp { inner: dt }
+    }
+}
+
+/// A timestamp with its whole seconds since the Unix epoch counted once, so a
+/// hot loop can take many differences without redoing calendar arithmetic.
+/// Differences are exactly [`Timestamp::signed_seconds_since`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CountedTimestamp {
+    timestamp: Timestamp,
+    /// `None` when the timestamp has a sub-second part (or is a leap second):
+    /// its differences round toward zero, so they go through chrono.
+    whole_epoch_seconds: Option<i64>,
+}
+
+impl CountedTimestamp {
+    #[must_use]
+    pub(crate) fn new(timestamp: Timestamp) -> Self {
+        let inner = timestamp.inner;
+        CountedTimestamp {
+            timestamp,
+            whole_epoch_seconds: (inner.nanosecond() == 0).then(|| inner.and_utc().timestamp()),
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn timestamp(self) -> Timestamp {
+        self.timestamp
+    }
+
+    /// Same as [`Timestamp::signed_seconds_since`].
+    #[must_use]
+    pub(crate) fn signed_seconds_since(self, origin: CountedTimestamp) -> i64 {
+        match (self.whole_epoch_seconds, origin.whole_epoch_seconds) {
+            (Some(end), Some(start)) => end - start,
+            _ => self.timestamp.signed_seconds_since(origin.timestamp),
+        }
     }
 }
 
@@ -549,7 +591,8 @@ mod tests {
         // Duration::years uses 365 days per year, so 50 years = 18250 days
         // From 2024-01-01 + 18250 days = ~2073-12-16 (due to leap years)
         // The year should be either 2073 or 2074 depending on exact calculation
-        assert!(result.year() >= 2073 && result.year() <= 2074);
+        assert!(result.year() >= 2073);
+        assert!(result.year() <= 2074);
     }
 
     #[test]
@@ -560,5 +603,42 @@ mod tests {
         assert!(ts1.partial_cmp(&ts2) == Some(Ordering::Less));
         assert!(ts2.partial_cmp(&ts1) == Some(Ordering::Greater));
         assert!(ts1.partial_cmp(&ts1) == Some(Ordering::Equal));
+    }
+
+    fn with_nanoseconds(timestamp: Timestamp, nanoseconds: u32) -> Timestamp {
+        use chrono::Timelike;
+        let inner = timestamp.as_naive_datetime();
+        Timestamp::from_naive_datetime(inner.with_nanosecond(nanoseconds).unwrap())
+    }
+
+    #[test]
+    fn counted_timestamp_differences_match_whole_second_differences_both_ways() {
+        let earlier = Timestamp::from_ymd_hms(1969, 7, 20, 20, 17, 40);
+        let later = Timestamp::from_ymd_hms(2024, 2, 29, 23, 59, 59);
+        let counted = CountedTimestamp::new;
+        assert_eq!(
+            counted(later).signed_seconds_since(counted(earlier)),
+            later.signed_seconds_since(earlier)
+        );
+        assert_eq!(
+            counted(earlier).signed_seconds_since(counted(later)),
+            earlier.signed_seconds_since(later)
+        );
+        assert_eq!(counted(later).timestamp(), later);
+    }
+
+    #[test]
+    fn counted_timestamp_with_a_sub_second_part_rounds_toward_zero_like_chrono() {
+        let whole = Timestamp::from_ymd_hms(2024, 1, 1, 0, 0, 10);
+        let fractional =
+            with_nanoseconds(Timestamp::from_ymd_hms(2024, 1, 1, 0, 0, 0), 600_000_000);
+        let counted = CountedTimestamp::new;
+        // 9.4 s forward and back: whole seconds toward zero.
+        assert_eq!(counted(whole).signed_seconds_since(counted(fractional)), 9);
+        assert_eq!(counted(fractional).signed_seconds_since(counted(whole)), -9);
+        assert_eq!(
+            counted(fractional).signed_seconds_since(counted(whole)),
+            fractional.signed_seconds_since(whole)
+        );
     }
 }

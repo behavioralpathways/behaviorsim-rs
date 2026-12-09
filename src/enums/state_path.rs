@@ -9,7 +9,7 @@
 ///
 /// This is the root enum for accessing any state dimension. Use this
 /// when you need to specify a path to any part of an entity's state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub enum StatePath {
     /// Path to a HEXACO personality dimension.
     Hexaco(HexacoPath),
@@ -34,7 +34,9 @@ pub enum StatePath {
 }
 
 /// Path to HEXACO personality dimensions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum HexacoPath {
     /// Openness to experience.
     Openness,
@@ -59,7 +61,7 @@ pub enum HexacoPath {
 ///
 /// Note: Mood contains ONLY PAD dimensions (valence, arousal, dominance).
 /// Fatigue and stress are physiological states in [`NeedsPath`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub enum MoodPath {
     /// Valence: pleasantness (-1 to +1).
     Valence,
@@ -74,7 +76,7 @@ pub enum MoodPath {
 /// Path to needs dimensions.
 ///
 /// These include physiological states (fatigue, stress) and purpose.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub enum NeedsPath {
     /// Physical and mental tiredness.
     Fatigue,
@@ -89,7 +91,7 @@ pub enum NeedsPath {
 /// Path to social cognition dimensions.
 ///
 /// These include beliefs that feed into ITS computations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub enum SocialCognitionPath {
     /// Social isolation - feeling disconnected.
     Loneliness,
@@ -111,7 +113,7 @@ pub enum SocialCognitionPath {
 ///
 /// These include ITS (Interpersonal Theory of Suicide) factors
 /// and other mental health indicators.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub enum MentalHealthPath {
     /// Depression severity.
     Depression,
@@ -148,7 +150,7 @@ pub enum MentalHealthPath {
 }
 
 /// Path to disposition dimensions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub enum DispositionPath {
     /// Self-regulation capacity.
     ImpulseControl,
@@ -170,7 +172,7 @@ pub enum DispositionPath {
 }
 
 /// Path to person characteristics (PPCT model).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub enum PersonCharacteristicsPath {
     // Resource characteristics
     /// Reasoning and problem-solving ability.

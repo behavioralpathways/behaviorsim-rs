@@ -1,169 +1,342 @@
-//! Context effects for state evolution.
+//! Context targets for state evolution.
 //!
-//! This module applies ecological context effects to entity state during
-//! temporal state computation. Effects include microsystem influences,
-//! mesosystem spillover, and macrosystem cultural constraints.
+//! Each ecological layer (microsystem through chronosystem) pulls some
+//! dimensions of a person's state toward a **target level**. `state_at` walks
+//! a monthly segment grid: at each segment start it reads the context then,
+//! the calendar time and the person's declared state, computes the target
+//! with [`compute_context_target`], and relaxes the context term toward it at
+//! each dimension's own half-life.
 //!
-//! This module applies ecological effects across all context layers.
+//! Every effect below is written as a monthly amount; the target level is
+//! that amount times [`CONTEXT_TARGET_MONTHS`].
 
 use crate::context::mesosystem::{
     passes_proximal_process_gate, passes_proximal_process_gate_with_reciprocity, MesosystemState,
     INTERACTION_COMPLEXITY_THRESHOLD, INTERACTION_FREQUENCY_THRESHOLD,
     INTERACTION_RECIPROCITY_THRESHOLD,
 };
-use crate::context::EcologicalContext;
-use crate::enums::{BirthEra, LifeStage};
+use crate::context::{
+    EcologicalContext, EducationContext, FamilyContext, HealthcareContext, MacrosystemContext,
+    Microsystem, NeighborhoodContext, ReligiousContext, SocialContext, WorkContext,
+};
+use crate::enums::{
+    BirthEra, DispositionPath, HexacoPath, LifeStage, MentalHealthPath, MoodPath, NeedsPath,
+    PersonCharacteristicsPath, SocialCognitionPath, StatePath,
+};
 use crate::state::IndividualState;
-use crate::types::{Duration, Timestamp};
+use crate::types::Timestamp;
+use std::borrow::Cow;
 
-/// Applies ecological context effects to state.
+/// Months of monthly context effect that make up the target level.
 ///
-/// This function applies Bronfenbrenner's ecological layers effects to the
-/// state during temporal evolution. It is called by `state_at()` AFTER
-/// decay and event processing, and AFTER developmental modifiers.
-///
-/// # Arguments
-///
-/// * `state` - The current state after decay, events, and developmental modifiers
-/// * `context` - The ecological context (microsystem through chronosystem)
-/// * `relationship_quality` - Average relationship quality (0.0 to 1.0)
-/// * `duration` - The time elapsed
-/// * `age_years` - Age in years at the target timestamp
-/// * `current_timestamp` - Absolute timestamp for the current state
-/// * `life_stage` - Life stage at the target timestamp
-///
-/// # Returns
-///
-/// The state with context effects applied.
-///
-#[must_use]
-pub(crate) fn apply_context_effects(
-    mut state: IndividualState,
-    context: &EcologicalContext,
-    relationship_quality: f64,
-    duration: Duration,
-    life_stage: LifeStage,
-    age_years: f64,
-    current_timestamp: Timestamp,
-) -> IndividualState {
-    let time_scale = duration_scale(duration);
-
-    if time_scale <= 0.0 {
-        return state;
-    }
-
-    let mut shaped_context = context.clone();
-    shaped_context.invalidate_mesosystem_cache();
-    apply_person_shaping(&mut shaped_context, &state);
-    apply_demand_shaping(&mut shaped_context, &state);
-    apply_withdrawal_feedback(&mut shaped_context, &state);
-    let has_microsystems = shaped_context.microsystems_iter().next().is_some();
-
-    let (avg_frequency, avg_complexity, avg_reciprocity) =
-        compute_aggregate_interaction_metrics(&shaped_context);
-    apply_engagement_isolation_effects(&mut state, avg_frequency, time_scale, has_microsystems);
-    let gate_multiplier = shaped_context
-        .mesosystem_state()
-        .microsystem_influence_weight;
-    let reciprocity_multiplier = match passes_proximal_process_gate_with_reciprocity(
-        avg_frequency,
-        avg_complexity,
-        avg_reciprocity,
-        INTERACTION_FREQUENCY_THRESHOLD,
-        INTERACTION_COMPLEXITY_THRESHOLD,
-        INTERACTION_RECIPROCITY_THRESHOLD,
-    ) {
-        Ok(()) => 1.0,
-        Err(_) => 0.0,
-    };
-    let microsystem_multiplier = gate_multiplier * reciprocity_multiplier;
-
-    apply_microsystem_immediate_effects(&mut state, &shaped_context, time_scale);
-    let (stress_adj, loneliness_adj) =
-        shaped_context.compute_context_to_person_effects(relationship_quality);
-    state.needs_mut().add_stress_delta(stress_adj * time_scale);
-    state
-        .social_cognition_mut()
-        .add_loneliness_delta(loneliness_adj * time_scale);
-
-    if microsystem_multiplier > 0.0 {
-        apply_microsystem_developmental_effects(
-            &mut state,
-            &shaped_context,
-            time_scale,
-            microsystem_multiplier,
-        );
-        apply_mesosystem_spillover(&mut state, &shaped_context, time_scale, microsystem_multiplier);
-    }
-
-    apply_exosystem_effects(&mut state, &shaped_context, time_scale, life_stage);
-    let macrosystem_snapshot = shaped_context
-        .macrosystem()
-        .interpolate_for_timestamp(shaped_context.chronosystem(), current_timestamp);
-    apply_macrosystem_effects(
-        &mut state,
-        &shaped_context,
-        &macrosystem_snapshot,
-        time_scale,
-        relationship_quality,
-        life_stage,
-    );
-    apply_chronosystem_effects(
-        &mut state,
-        &shaped_context,
-        time_scale,
-        age_years,
-        current_timestamp,
-    );
-    state
-}
-
-fn duration_scale(duration: Duration) -> f32 {
-    let days = duration.as_days_f64();
-    if days <= 0.0 {
-        return 0.0;
-    }
-    // Cap long-range effects to avoid runaway accumulation when applying
-    // context effects over multi-year spans in a single step.
-    ((days / 30.0) as f32).min(12.0)
-}
+/// model-choice: the target equals the 12-month cap of the old one-shot
+/// context lump, so long-run levels stay the same; only the approach changes
+/// (each dimension's own half-life instead of a linear ramp). No theory
+/// source gives this number.
+pub(crate) const CONTEXT_TARGET_MONTHS: f64 = 12.0;
 
 const WITHDRAWAL_THRESHOLD: f32 = 0.4;
 const WITHDRAWAL_FREQUENCY_REDUCTION: f64 = 0.3;
 const LOW_ENGAGEMENT_THRESHOLD: f64 = 0.35;
 
-fn compute_aggregate_interaction_metrics(context: &EcologicalContext) -> (f64, f64, f64) {
-    let mut total_frequency = 0.0;
-    let mut total_complexity = 0.0;
-    let mut total_reciprocity = 0.0;
-    let mut count = 0.0;
+/// A state dimension that context can pull toward a target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ContextDimension {
+    Valence,
+    Stress,
+    Fatigue,
+    Purpose,
+    Loneliness,
+    PerceivedReciprocalCaring,
+    PerceivedCompetence,
+    SelfHate,
+    Hopelessness,
+    Grievance,
+    Reactance,
+    TrustorPropensity,
+    EmotionalRegulationAssets,
+    CuriosityTendency,
+    ExperienceDiversity,
+}
 
-    for (_, microsystem) in context.microsystems_iter() {
-        total_frequency += microsystem.interaction_frequency();
-        total_complexity += microsystem.interaction_complexity();
-        total_reciprocity += microsystem.interaction_reciprocity();
-        count += 1.0;
+/// State path of each `ContextDimension`, in declaration order.
+const CONTEXT_DIMENSION_PATHS: [StatePath; ContextDimension::COUNT] = [
+    StatePath::Mood(MoodPath::Valence),
+    StatePath::Needs(NeedsPath::Stress),
+    StatePath::Needs(NeedsPath::Fatigue),
+    StatePath::Needs(NeedsPath::Purpose),
+    StatePath::SocialCognition(SocialCognitionPath::Loneliness),
+    StatePath::SocialCognition(SocialCognitionPath::PerceivedReciprocalCaring),
+    StatePath::SocialCognition(SocialCognitionPath::PerceivedCompetence),
+    StatePath::SocialCognition(SocialCognitionPath::SelfHate),
+    StatePath::MentalHealth(MentalHealthPath::Hopelessness),
+    StatePath::Disposition(DispositionPath::Grievance),
+    StatePath::Disposition(DispositionPath::Reactance),
+    StatePath::Disposition(DispositionPath::TrustorPropensity),
+    StatePath::PersonCharacteristics(PersonCharacteristicsPath::EmotionalRegulationAssets),
+    StatePath::PersonCharacteristics(PersonCharacteristicsPath::CuriosityTendency),
+    StatePath::PersonCharacteristics(PersonCharacteristicsPath::ExperienceDiversity),
+];
+
+impl ContextDimension {
+    pub(crate) const COUNT: usize = 15;
+
+    pub(crate) const ALL: [ContextDimension; ContextDimension::COUNT] = [
+        ContextDimension::Valence,
+        ContextDimension::Stress,
+        ContextDimension::Fatigue,
+        ContextDimension::Purpose,
+        ContextDimension::Loneliness,
+        ContextDimension::PerceivedReciprocalCaring,
+        ContextDimension::PerceivedCompetence,
+        ContextDimension::SelfHate,
+        ContextDimension::Hopelessness,
+        ContextDimension::Grievance,
+        ContextDimension::Reactance,
+        ContextDimension::TrustorPropensity,
+        ContextDimension::EmotionalRegulationAssets,
+        ContextDimension::CuriosityTendency,
+        ContextDimension::ExperienceDiversity,
+    ];
+
+    pub(crate) fn state_path(self) -> StatePath {
+        CONTEXT_DIMENSION_PATHS[self as usize]
+    }
+}
+
+/// The level each context dimension is pulled toward (0 = no pull).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct ContextTarget {
+    levels: [f64; ContextDimension::COUNT],
+}
+
+impl ContextTarget {
+    /// Adds a monthly effect; the target holds `CONTEXT_TARGET_MONTHS` of it.
+    fn add_monthly(&mut self, dimension: ContextDimension, monthly_amount: f64) {
+        self.levels[dimension as usize] += monthly_amount * CONTEXT_TARGET_MONTHS;
     }
 
+    pub(crate) fn level(&self, dimension: ContextDimension) -> f64 {
+        self.levels[dimension as usize]
+    }
+}
+
+/// On/off threshold gates evaluated for one target (listed in the segment trace).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct ContextGates {
+    /// Averaged proximal-process gate with reciprocity: developmental and
+    /// mesosystem effects are on only when it is open.
+    pub(crate) reciprocity_gate_open: bool,
+    /// Withdrawal feedback is reducing family and social contact.
+    pub(crate) withdrawal_active: bool,
+    /// Each microsystem's own proximal-process gate, in microsystem ID order.
+    pub(crate) microsystem_gates_open: Vec<bool>,
+}
+
+/// Everything one context target reads.
+pub(crate) struct ContextTargetInputs<'a> {
+    /// The context in force at the segment start.
+    pub(crate) context: &'a EcologicalContext,
+    /// Declared state at the segment start (no anchor residual).
+    pub(crate) declared_state: &'a IndividualState,
+    /// Quality of relationships active at the segment start (0 to 1).
+    pub(crate) relationship_quality: f64,
+    pub(crate) life_stage: LifeStage,
+    pub(crate) age_years: f64,
+    pub(crate) timestamp: Timestamp,
+}
+
+/// A target and the gate states it was computed under.
+#[derive(Debug, Clone)]
+pub(crate) struct ContextTargetResult {
+    pub(crate) target: ContextTarget,
+    pub(crate) gates: ContextGates,
+}
+
+/// Target level of every context dimension for one segment.
+///
+/// The person shapes their settings first (personality, demand
+/// characteristics, withdrawal), read from the declared state; then each
+/// layer adds its monthly effects.
+#[must_use]
+pub(crate) fn compute_context_target(inputs: &ContextTargetInputs<'_>) -> ContextTargetResult {
+    let shaped = shaped_context(inputs.context, inputs.declared_state);
+    let metrics = InteractionMetrics::of(&shaped);
+    let gates = context_gates(&shaped, &metrics, inputs.declared_state);
+    let mut target = ContextTarget::default();
+    add_microsystem_layer_targets(&mut target, &shaped, &metrics, inputs);
+    add_exosystem_targets(&mut target, &shaped, inputs.life_stage);
+    add_macrosystem_targets(&mut target, &shaped, inputs);
+    add_chronosystem_targets(&mut target, &shaped, inputs);
+    ContextTargetResult { target, gates }
+}
+
+/// Reuses the last target while nothing it depends on has changed.
+///
+/// Without microsystems a target never reads the declared state (shaping and
+/// withdrawal only touch microsystems), so it is a pure function of the
+/// inputs in `StateFreeTargetKey`; with microsystems it is always recomputed.
+#[derive(Default)]
+pub(crate) struct ContextTargetCache {
+    last: Option<(StateFreeTargetKey, ContextTargetResult)>,
+}
+
+impl ContextTargetCache {
+    pub(crate) fn target_for(&mut self, inputs: &ContextTargetInputs<'_>) -> ContextTargetResult {
+        let key = StateFreeTargetKey::of(inputs);
+        if let (Some(key), Some((last_key, last))) = (&key, &self.last) {
+            if key == last_key {
+                return last.clone();
+            }
+        }
+        let result = compute_context_target(inputs);
+        self.last = key.map(|key| (key, result.clone()));
+        result
+    }
+}
+
+/// Everything a target without microsystems depends on. Calendar inputs are
+/// included only when the context has something that reads them.
+#[derive(Debug, PartialEq)]
+struct StateFreeTargetKey {
+    /// Identity of the context version (versions live for the whole query).
+    context: *const EcologicalContext,
+    relationship_quality: u64,
+    life_stage: LifeStage,
+    critical_period_sensitivity: u64,
+    year: Option<i32>,
+    timestamp: Option<Timestamp>,
+}
+
+impl StateFreeTargetKey {
+    fn of(inputs: &ContextTargetInputs<'_>) -> Option<Self> {
+        let context = inputs.context;
+        if !context.microsystems.is_empty() {
+            return None;
+        }
+        let chronosystem = context.chronosystem();
+        let reads_year = !chronosystem.non_normative_events().is_empty();
+        let reads_time =
+            !chronosystem.cultural_shifts().is_empty() || !chronosystem.turning_points().is_empty();
+        Some(StateFreeTargetKey {
+            context: std::ptr::from_ref(context),
+            relationship_quality: inputs.relationship_quality.to_bits(),
+            life_stage: inputs.life_stage,
+            critical_period_sensitivity: critical_period_sensitivity(context, inputs.age_years)
+                .to_bits(),
+            year: reads_year.then(|| inputs.timestamp.year()),
+            timestamp: reads_time.then_some(inputs.timestamp),
+        })
+    }
+}
+
+/// The context as the person experiences it: settings shaped by their
+/// personality, demand characteristics and withdrawal. Shaping only touches
+/// microsystems, so a context without any is used as is.
+fn shaped_context<'c>(
+    context: &'c EcologicalContext,
+    state: &IndividualState,
+) -> Cow<'c, EcologicalContext> {
+    if context.microsystems.is_empty() {
+        return Cow::Borrowed(context);
+    }
+    let mut shaped = context.clone();
+    shaped.invalidate_mesosystem_cache();
+    apply_person_shaping(&mut shaped, state);
+    apply_demand_shaping(&mut shaped, state);
+    apply_withdrawal_feedback(&mut shaped, state);
+    Cow::Owned(shaped)
+}
+
+/// Gates as evaluated for this target. Withdrawal acts only on microsystems,
+/// so without any it is never active.
+fn context_gates(
+    context: &EcologicalContext,
+    metrics: &InteractionMetrics,
+    state: &IndividualState,
+) -> ContextGates {
+    ContextGates {
+        reciprocity_gate_open: metrics.passes_reciprocity_gate(),
+        withdrawal_active: metrics.has_microsystems && withdrawal_signal(state) > 0.0,
+        microsystem_gates_open: context
+            .microsystems_iter()
+            .map(|(_, microsystem)| passes_own_proximal_gate(microsystem))
+            .collect(),
+    }
+}
+
+/// Average interaction frequency, complexity and reciprocity over all microsystems.
+struct InteractionMetrics {
+    frequency: f64,
+    complexity: f64,
+    reciprocity: f64,
+    has_microsystems: bool,
+}
+
+impl InteractionMetrics {
+    fn of(context: &EcologicalContext) -> Self {
+        let (frequency, complexity, reciprocity) = compute_aggregate_interaction_metrics(context);
+        InteractionMetrics {
+            frequency,
+            complexity,
+            reciprocity,
+            has_microsystems: !context.microsystems.is_empty(),
+        }
+    }
+
+    fn passes_reciprocity_gate(&self) -> bool {
+        passes_proximal_process_gate_with_reciprocity(
+            self.frequency,
+            self.complexity,
+            self.reciprocity,
+            INTERACTION_FREQUENCY_THRESHOLD,
+            INTERACTION_COMPLEXITY_THRESHOLD,
+            INTERACTION_RECIPROCITY_THRESHOLD,
+        )
+        .is_ok()
+    }
+}
+
+fn compute_aggregate_interaction_metrics(context: &EcologicalContext) -> (f64, f64, f64) {
+    let count = context.microsystems.len() as f64;
     if count == 0.0 {
         return (0.0, 0.0, 0.0);
     }
-
-    (
-        total_frequency / count,
-        total_complexity / count,
-        total_reciprocity / count,
-    )
+    let (frequency, complexity, reciprocity) = context.microsystems_iter().fold(
+        (0.0, 0.0, 0.0),
+        |(frequency, complexity, reciprocity), (_, microsystem)| {
+            (
+                frequency + microsystem.interaction_frequency(),
+                complexity + microsystem.interaction_complexity(),
+                reciprocity + microsystem.interaction_reciprocity(),
+            )
+        },
+    );
+    (frequency / count, complexity / count, reciprocity / count)
 }
 
-fn apply_withdrawal_feedback(context: &mut EcologicalContext, state: &IndividualState) {
+fn passes_own_proximal_gate(microsystem: &Microsystem) -> bool {
+    passes_proximal_process_gate(
+        microsystem.interaction_frequency(),
+        microsystem.interaction_complexity(),
+        INTERACTION_FREQUENCY_THRESHOLD,
+        INTERACTION_COMPLEXITY_THRESHOLD,
+    )
+    .is_ok()
+}
+
+// --- Person shaping and withdrawal (state feedback, read at segment start) ---
+
+fn withdrawal_signal(state: &IndividualState) -> f32 {
     let social = state.social_cognition();
     let mental_health = state.mental_health();
     let tb = mental_health.compute_thwarted_belongingness(social);
     let pb = mental_health.compute_perceived_burdensomeness(social);
-    let withdrawal_signal = ((tb.max(pb) - WITHDRAWAL_THRESHOLD) / (1.0 - WITHDRAWAL_THRESHOLD))
-        .clamp(0.0, 1.0);
+    ((tb.max(pb) - WITHDRAWAL_THRESHOLD) / (1.0 - WITHDRAWAL_THRESHOLD)).clamp(0.0, 1.0)
+}
 
+fn apply_withdrawal_feedback(context: &mut EcologicalContext, state: &IndividualState) {
+    let withdrawal_signal = withdrawal_signal(state);
     if withdrawal_signal <= 0.0 {
         return;
     }
@@ -172,622 +345,18 @@ fn apply_withdrawal_feedback(context: &mut EcologicalContext, state: &Individual
 
     for microsystem in context.microsystems.values_mut() {
         if let Some(family) = microsystem.family_mut() {
-            family.interaction_profile.interaction_frequency =
-                (family.interaction_profile.interaction_frequency - reduction).max(0.0);
-            family.interaction_profile.reciprocity_balance =
-                (family.interaction_profile.reciprocity_balance - reduction * 0.4).max(0.0);
+            withdraw_from(&mut family.interaction_profile, reduction);
         }
 
         if let Some(social) = microsystem.social_mut() {
-            social.interaction_profile.interaction_frequency =
-                (social.interaction_profile.interaction_frequency - reduction).max(0.0);
-            social.interaction_profile.reciprocity_balance =
-                (social.interaction_profile.reciprocity_balance - reduction * 0.4).max(0.0);
+            withdraw_from(&mut social.interaction_profile, reduction);
         }
     }
 }
 
-fn apply_engagement_isolation_effects(
-    state: &mut IndividualState,
-    avg_frequency: f64,
-    time_scale: f32,
-    has_microsystems: bool,
-) {
-    if !has_microsystems {
-        return;
-    }
-
-    if avg_frequency >= LOW_ENGAGEMENT_THRESHOLD {
-        return;
-    }
-
-    let deficit = (LOW_ENGAGEMENT_THRESHOLD - avg_frequency).clamp(0.0, 1.0);
-    let loneliness_delta = (deficit * 0.08) as f32;
-    let caring_delta = (deficit * 0.05) as f32;
-
-    state
-        .social_cognition_mut()
-        .add_loneliness_delta(loneliness_delta * time_scale);
-    state
-        .social_cognition_mut()
-        .add_perceived_reciprocal_caring_delta(-caring_delta * time_scale);
-}
-
-fn apply_microsystem_immediate_effects(
-    state: &mut IndividualState,
-    context: &EcologicalContext,
-    time_scale: f32,
-) {
-    for (_, microsystem) in context.microsystems_iter() {
-        if let Some(work) = microsystem.work() {
-            let workload_excess = (work.workload_stress - 0.7).max(0.0);
-            let stress_delta = (workload_excess * 0.15) as f32;
-            let fatigue_delta = (workload_excess * 0.1) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(stress_delta * time_scale);
-            state
-                .needs_mut()
-                .add_fatigue_delta(fatigue_delta * time_scale);
-        }
-
-        if let Some(family) = microsystem.family() {
-            let role_multiplier = family.family_role.effect_multiplier();
-            let support_level = (family.family_satisfaction + family.warmth) / 2.0;
-            let support_buffer = (support_level - 0.6).max(0.0) * 0.1 * role_multiplier;
-            let buffer_delta = support_buffer as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(-buffer_delta * time_scale);
-            state
-                .social_cognition_mut()
-                .add_loneliness_delta(-buffer_delta * time_scale);
-
-            let caregiving_load = (family.caregiving_burden - 0.5).max(0.0) * role_multiplier;
-            let burden_stress = (caregiving_load * 0.1) as f32;
-            let burden_fatigue = (caregiving_load * 0.08) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(burden_stress * time_scale);
-            state
-                .needs_mut()
-                .add_fatigue_delta(burden_fatigue * time_scale);
-
-            let hostility_load = (family.hostility - 0.5).max(0.0) * role_multiplier;
-            let hostility_stress = (hostility_load * 0.05) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(hostility_stress * time_scale);
-
-            let warmth_boost = (family.warmth - 0.5).max(0.0) * 0.05 * role_multiplier;
-            let valence_delta = warmth_boost as f32;
-            state
-                .mood_mut()
-                .add_valence_delta(valence_delta * time_scale);
-        }
-
-        if let Some(social) = microsystem.social() {
-            let support = (social.warmth - social.hostility).max(0.0);
-            let support_delta = (support * 0.08) as f32;
-            state
-                .social_cognition_mut()
-                .add_loneliness_delta(-support_delta * time_scale);
-
-            let hostility_excess = (social.hostility - 0.5).max(0.0);
-            let hostility_stress = (hostility_excess * 0.06) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(hostility_stress * time_scale);
-
-            let standing_boost = (social.group_standing - 0.5).max(0.0);
-            let competence_delta = (standing_boost * 0.05) as f32;
-            state
-                .social_cognition_mut()
-                .add_perceived_competence_delta(competence_delta * time_scale);
-
-            let unpredictability = (0.5 - social.predictability).max(0.0);
-            let unpredictability_stress = (unpredictability * 0.05) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(unpredictability_stress * time_scale);
-        }
-
-        if let Some(education) = microsystem.education() {
-            let demand = (education.cognitive_demand - 0.6).max(0.0);
-            let demand_stress = (demand * 0.08) as f32;
-            let demand_fatigue = (demand * 0.06) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(demand_stress * time_scale);
-            state
-                .needs_mut()
-                .add_fatigue_delta(demand_fatigue * time_scale);
-
-            let support = (education.competence_support - 0.5).max(0.0);
-            let competence_delta = (support * 0.1) as f32;
-            state
-                .social_cognition_mut()
-                .add_perceived_competence_delta(competence_delta * time_scale);
-
-            let warmth_boost = (education.warmth - 0.5).max(0.0);
-            let warmth_delta = (warmth_boost * 0.04) as f32;
-            state
-                .mood_mut()
-                .add_valence_delta(warmth_delta * time_scale);
-
-            let hostility_excess = (education.hostility - 0.5).max(0.0);
-            let hostility_stress = (hostility_excess * 0.07) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(hostility_stress * time_scale);
-            let self_hate_delta = (hostility_excess * 0.05) as f32;
-            state
-                .social_cognition_mut()
-                .add_self_hate_delta(self_hate_delta * time_scale);
-        }
-
-        if let Some(healthcare) = microsystem.healthcare() {
-            let access_deficit = (0.5 - healthcare.access_frequency).max(0.0);
-            let access_stress = (access_deficit * 0.08) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(access_stress * time_scale);
-            if access_deficit > 0.0 {
-                let hopelessness_delta = (access_deficit * 0.04) as f32;
-                state
-                    .mental_health_mut()
-                    .add_hopelessness_delta(hopelessness_delta * time_scale);
-            }
-
-            let responsiveness = (healthcare.responsiveness - 0.5).max(0.0);
-            let responsiveness_delta = (responsiveness * 0.05) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(-responsiveness_delta * time_scale);
-
-            let warmth_boost = (healthcare.warmth - 0.5).max(0.0);
-            let valence_delta = (warmth_boost * 0.03) as f32;
-            state
-                .mood_mut()
-                .add_valence_delta(valence_delta * time_scale);
-
-            let hostility_excess = (healthcare.hostility - 0.5).max(0.0);
-            let hostility_stress = (hostility_excess * 0.06) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(hostility_stress * time_scale);
-        }
-
-        if let Some(religious) = microsystem.religious() {
-            let ritual = religious.ritual_frequency;
-            let purpose_delta = (ritual * 0.04) as f32;
-            state
-                .needs_mut()
-                .add_purpose_delta(purpose_delta * time_scale);
-
-            let warmth_boost = (religious.warmth - 0.5).max(0.0);
-            let warmth_delta = (warmth_boost * 0.05) as f32;
-            state
-                .social_cognition_mut()
-                .add_loneliness_delta(-warmth_delta * time_scale);
-
-            let hostility_excess = (religious.hostility - 0.5).max(0.0);
-            let hostility_delta = (hostility_excess * 0.05) as f32;
-            state
-                .social_cognition_mut()
-                .add_self_hate_delta(hostility_delta * time_scale);
-        }
-
-        if let Some(neighborhood) = microsystem.neighborhood() {
-            let safety_deficit = (0.6 - neighborhood.safety).max(0.0);
-            let safety_stress = (safety_deficit * 0.08) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(safety_stress * time_scale);
-
-            let cohesion_boost = (neighborhood.cohesion - 0.5).max(0.0);
-            let cohesion_delta = (cohesion_boost * 0.05) as f32;
-            state
-                .social_cognition_mut()
-                .add_loneliness_delta(-cohesion_delta * time_scale);
-
-            let warmth_boost = (neighborhood.warmth - 0.5).max(0.0);
-            let warmth_delta = (warmth_boost * 0.04) as f32;
-            state
-                .mood_mut()
-                .add_valence_delta(warmth_delta * time_scale);
-
-            let hostility_excess = (neighborhood.hostility - 0.5).max(0.0);
-            let hostility_stress = (hostility_excess * 0.05) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(hostility_stress * time_scale);
-        }
-    }
-}
-
-fn apply_microsystem_developmental_effects(
-    state: &mut IndividualState,
-    context: &EcologicalContext,
-    time_scale: f32,
-    microsystem_multiplier: f64,
-) {
-    if microsystem_multiplier <= 0.0 {
-        return;
-    }
-
-    for (_, microsystem) in context.microsystems_iter() {
-        let local_multiplier = match passes_proximal_process_gate(
-            microsystem.interaction_frequency(),
-            microsystem.interaction_complexity(),
-            INTERACTION_FREQUENCY_THRESHOLD,
-            INTERACTION_COMPLEXITY_THRESHOLD,
-        ) {
-            Ok(()) => microsystem_multiplier,
-            Err(_) => 0.0,
-        };
-
-        if local_multiplier <= 0.0 {
-            continue;
-        }
-
-        if let Some(work) = microsystem.work() {
-            let workload_excess = (work.workload_stress - 0.7).max(0.0);
-            if workload_excess > 0.0 {
-                let chronic_stress = (workload_excess * 0.04 * local_multiplier) as f32;
-                state
-                    .needs_mut()
-                    .add_stress_delta(chronic_stress * time_scale);
-            }
-        }
-
-        if let Some(family) = microsystem.family() {
-            let warmth_boost = (family.warmth - 0.6).max(0.0);
-            if warmth_boost > 0.0 {
-                let caring_delta = (warmth_boost * 0.04 * local_multiplier) as f32;
-                state
-                    .social_cognition_mut()
-                    .add_perceived_reciprocal_caring_delta(caring_delta * time_scale);
-            }
-
-            let cohesion_deficit = (0.5 - family.cohesion).max(0.0);
-            if cohesion_deficit > 0.0 {
-                let loneliness_delta = (cohesion_deficit * 0.06 * local_multiplier) as f32;
-                let caring_delta = (cohesion_deficit * 0.04 * local_multiplier) as f32;
-                state
-                    .social_cognition_mut()
-                    .add_loneliness_delta(loneliness_delta * time_scale);
-                state
-                    .social_cognition_mut()
-                    .add_perceived_reciprocal_caring_delta(-caring_delta * time_scale);
-            }
-        }
-
-        if let Some(social) = microsystem.social() {
-            let warmth_boost = (social.warmth - 0.6).max(0.0);
-            if warmth_boost > 0.0 {
-                let belonging_delta = (warmth_boost * 0.03 * local_multiplier) as f32;
-                state
-                    .social_cognition_mut()
-                    .add_perceived_reciprocal_caring_delta(belonging_delta * time_scale);
-            }
-        }
-
-        if let Some(education) = microsystem.education() {
-            let demand = (education.cognitive_demand - 0.6).max(0.0);
-            let demand_stress = (demand * 0.02 * local_multiplier) as f32;
-            state
-                .needs_mut()
-                .add_stress_delta(demand_stress * time_scale);
-        }
-    }
-}
-
-fn apply_mesosystem_spillover(
-    state: &mut IndividualState,
-    context: &EcologicalContext,
-    time_scale: f32,
-    microsystem_multiplier: f64,
-) {
-    let mesosystem_state = MesosystemState::compute(&context.microsystems);
-    let shared_membership_benefit =
-        (mesosystem_state.shared_membership_strength * 0.5).clamp(0.0, 1.0);
-    let shared_membership_multiplier = 1.0 - shared_membership_benefit;
-
-    for (from_id, to_id) in context.list_linkages() {
-        let spillover_ab = context.get_spillover(&from_id, &to_id);
-        let spillover_ba = context.get_spillover(&to_id, &from_id);
-        let total_spillover = spillover_ab + spillover_ba;
-
-        if total_spillover <= 0.0 {
-            continue;
-        }
-
-        let stress_delta =
-            (total_spillover * 0.1 * shared_membership_multiplier * microsystem_multiplier) as f32;
-        state
-            .needs_mut()
-            .add_stress_delta(stress_delta * time_scale);
-    }
-
-    let role_conflict = compute_role_conflict(context);
-        if role_conflict > 0.0 {
-        let conflict_delta = (role_conflict * 0.1 * microsystem_multiplier) as f32;
-        state
-            .needs_mut()
-            .add_stress_delta(conflict_delta * time_scale);
-    }
-
-    let family_support = mesosystem_state.family_social_support.max(0.0);
-    if family_support > 0.0 {
-        let support_delta = (family_support * 0.06 * microsystem_multiplier) as f32;
-        state
-            .needs_mut()
-            .add_stress_delta(-support_delta * time_scale);
-        state
-            .social_cognition_mut()
-            .add_loneliness_delta(-support_delta * time_scale);
-    }
-
-    let work_social_conflict = mesosystem_state.work_social_conflict.max(0.0);
-    if work_social_conflict > 0.0 {
-        let conflict_delta = (work_social_conflict * 0.06 * microsystem_multiplier) as f32;
-        state
-            .needs_mut()
-            .add_stress_delta(conflict_delta * time_scale);
-    }
-
-    let inconsistency = (1.0 - mesosystem_state.mesosystem_consistency).max(0.0);
-    if inconsistency > 0.0 {
-        let consistency_delta = (inconsistency * 0.05 * microsystem_multiplier) as f32;
-        state
-            .needs_mut()
-            .add_stress_delta(consistency_delta * time_scale);
-    }
-}
-
-fn compute_role_conflict(context: &EcologicalContext) -> f64 {
-    let work_contexts: Vec<_> = context
-        .microsystems_iter()
-        .filter_map(|(_, microsystem)| microsystem.work())
-        .collect();
-    let family_contexts: Vec<_> = context
-        .microsystems_iter()
-        .filter_map(|(_, microsystem)| microsystem.family())
-        .collect();
-
-    let mut conflict: f64 = 0.0;
-    for work in &work_contexts {
-        for family in &family_contexts {
-            if work.workload_stress > 0.6 && family.caregiving_burden > 0.4 {
-                conflict += 0.3;
-            }
-        }
-    }
-
-    conflict.clamp(0.0, 1.0)
-}
-
-fn apply_exosystem_effects(
-    state: &mut IndividualState,
-    context: &EcologicalContext,
-    time_scale: f32,
-    life_stage: LifeStage,
-) {
-    let exosystem = context.exosystem();
-    let rule_of_law = context.macrosystem().institutional_structure.rule_of_law;
-    let reliability_multiplier = 1.0 + (1.0 - rule_of_law);
-
-    let health_access = exosystem.health_system_access;
-    let health_deficit = (0.5 - health_access).max(0.0) * reliability_multiplier;
-    if health_deficit > 0.0 {
-        let stress_delta = (health_deficit * 0.08) as f32;
-        let hopelessness_delta = (health_deficit * 0.04) as f32;
-        state
-            .needs_mut()
-            .add_stress_delta(stress_delta * time_scale);
-        state
-            .mental_health_mut()
-            .add_hopelessness_delta(hopelessness_delta * time_scale);
-    } else if health_access > 0.7 {
-        let stress_delta = ((health_access - 0.7) * 0.05) as f32;
-        state
-            .needs_mut()
-            .add_stress_delta(-stress_delta * time_scale);
-    }
-
-    let education_quality = exosystem.educational_system_quality;
-    if education_quality < 0.4 {
-        let deficit = (0.4 - education_quality) * 0.08 * reliability_multiplier;
-        state
-            .social_cognition_mut()
-            .add_perceived_competence_delta(-(deficit as f32) * time_scale);
-    } else if education_quality > 0.7 {
-        let boost = (education_quality - 0.7) * 0.06;
-        state
-            .social_cognition_mut()
-            .add_perceived_competence_delta((boost as f32) * time_scale);
-    }
-
-    let services = exosystem.community_services_availability;
-    if services < 0.4 {
-        let deficit = (0.4 - services) * 0.08 * reliability_multiplier;
-        state
-            .social_cognition_mut()
-            .add_loneliness_delta((deficit as f32) * time_scale);
-        state
-            .needs_mut()
-            .add_stress_delta((deficit as f32) * time_scale);
-    } else if services > 0.7 {
-        let boost = (services - 0.7) * 0.05;
-        state
-            .social_cognition_mut()
-            .add_loneliness_delta(-(boost as f32) * time_scale);
-    }
-
-    let resource_availability = exosystem.resource_availability;
-    let deficit = (0.5 - resource_availability).max(0.0) * reliability_multiplier;
-    if deficit > 0.0 {
-        let coping_delta = (deficit * 0.1) as f32;
-        state
-            .person_characteristics_mut()
-            .emotional_regulation_assets_mut()
-            .add_delta(-coping_delta * time_scale);
-
-        let stability_stress = (deficit * 0.1) as f32;
-        let cohesion_loneliness = (deficit * 0.05) as f32;
-        state
-            .needs_mut()
-            .add_stress_delta(stability_stress * time_scale);
-        state
-            .social_cognition_mut()
-            .add_loneliness_delta(cohesion_loneliness * time_scale);
-    }
-
-    let institutional_support = exosystem.institutional_support;
-    if institutional_support < 0.4 {
-        let pressure = (0.4 - institutional_support) * 0.5 * reliability_multiplier;
-        let reactance_delta = (pressure * 0.05) as f32;
-        state
-            .disposition_mut()
-            .add_reactance_delta(reactance_delta * time_scale);
-    }
-
-    if matches!(life_stage, LifeStage::Child | LifeStage::Adolescent) {
-        if let Some(capacity) = exosystem.parent_capacity() {
-            if capacity < 0.5 {
-                let deficit = 0.5 - capacity;
-                let anxiety_delta = (deficit * 0.02) as f32;
-                let loneliness_delta = (deficit * 0.03) as f32;
-                state
-                    .social_cognition_mut()
-                    .add_perceived_reciprocal_caring_delta(-anxiety_delta * time_scale);
-                state
-                    .social_cognition_mut()
-                    .add_loneliness_delta(loneliness_delta * time_scale);
-            }
-        }
-    }
-}
-
-fn apply_macrosystem_effects(
-    state: &mut IndividualState,
-    context: &EcologicalContext,
-    macrosystem: &crate::context::MacrosystemContext,
-    time_scale: f32,
-    relationship_quality: f64,
-    life_stage: LifeStage,
-) {
-    let stage_multiplier = life_stage_macrosystem_multiplier(life_stage);
-    let belonging_weight = macrosystem.belonging_need_weight();
-    let loneliness_adjustment = ((1.0 - belonging_weight) * 0.05) as f32 * stage_multiplier;
-    state
-        .social_cognition_mut()
-        .add_loneliness_delta(loneliness_adjustment * time_scale);
-
-    let autonomy_weight = macrosystem.autonomy_need_weight();
-    let autonomy_adjustment = ((autonomy_weight - 1.0) * 0.05) as f32 * stage_multiplier;
-    state
-        .needs_mut()
-        .add_purpose_delta(autonomy_adjustment * time_scale);
-
-    let cultural_stress = macrosystem.cultural_stress;
-    let stress_adjustment = (cultural_stress * 0.05) as f32 * stage_multiplier;
-    state
-        .needs_mut()
-        .add_stress_delta(stress_adjustment * time_scale);
-
-    let trauma = macrosystem.collective_trauma;
-    if trauma > 0.3 {
-        let severity = trauma - 0.3;
-        let trauma_stress = (severity * 0.08) as f32 * stage_multiplier;
-        let trauma_hopelessness = (severity * 0.05) as f32 * stage_multiplier;
-        state
-            .needs_mut()
-            .add_stress_delta(trauma_stress * time_scale);
-        state
-            .mental_health_mut()
-            .add_hopelessness_delta(trauma_hopelessness * time_scale);
-    }
-
-    let inequality = macrosystem.economic_inequality;
-    if inequality > 0.6 {
-        let severity = inequality - 0.6;
-        let grievance_delta = (severity * 0.08) as f32 * stage_multiplier;
-        let stress_delta = (severity * 0.05) as f32 * stage_multiplier;
-        state
-            .disposition_mut()
-            .add_grievance_delta(grievance_delta * time_scale);
-        state
-            .needs_mut()
-            .add_stress_delta(stress_delta * time_scale);
-    }
-
-    let mobility = macrosystem.institutional_structure.social_mobility;
-    if mobility < 0.4 {
-        let deficit = (0.4 - mobility) * 0.08;
-        state
-            .mental_health_mut()
-            .add_hopelessness_delta((deficit as f32) * time_scale * stage_multiplier);
-        state
-            .social_cognition_mut()
-            .add_perceived_competence_delta(-(deficit as f32) * time_scale * stage_multiplier);
-    }
-
-    let corruption = macrosystem.institutional_structure.corruption_level;
-    if corruption > 0.5 {
-        let severity = corruption - 0.5;
-        let trust_delta = (severity * 0.08) as f32 * stage_multiplier;
-        let stress_delta = (severity * 0.04) as f32 * stage_multiplier;
-        state
-            .disposition_mut()
-            .add_trustor_propensity_delta(-trust_delta * time_scale);
-        state
-            .needs_mut()
-            .add_stress_delta(stress_delta * time_scale);
-    }
-
-    let hierarchy_penalty = macrosystem.constraint_set().hierarchy_violation_penalty;
-    if hierarchy_penalty > 0.0 {
-        let violation_factor = (1.0 - relationship_quality).max(0.0);
-        let enforcement_delta =
-            (hierarchy_penalty * violation_factor * 0.05) as f32 * stage_multiplier;
-        state
-            .needs_mut()
-            .add_stress_delta(enforcement_delta * time_scale);
-    }
-
-    let uncertainty_avoidance = macrosystem.cultural_orientation.uncertainty_avoidance;
-    let mut total_predictability = 0.0;
-    let mut count = 0.0;
-    for (_, microsystem) in context.microsystems_iter() {
-        if let Some(work) = microsystem.work() {
-            total_predictability += work.predictability;
-            count += 1.0;
-        }
-    }
-
-    if count > 0.0 {
-        let avg_predictability = total_predictability / count;
-        if avg_predictability < uncertainty_avoidance {
-            let stress_delta =
-                ((uncertainty_avoidance - avg_predictability) * 0.05) as f32 * stage_multiplier;
-            state
-                .needs_mut()
-                .add_stress_delta(stress_delta * time_scale);
-        }
-    }
-}
-
-fn life_stage_macrosystem_multiplier(stage: LifeStage) -> f32 {
-    match stage {
-        LifeStage::Child => 0.7,
-        LifeStage::Adolescent => 0.9,
-        LifeStage::YoungAdult => 0.6,
-        LifeStage::Adult => 0.5,
-        LifeStage::MatureAdult => 0.5,
-        LifeStage::Elder => 0.5,
-    }
+fn withdraw_from(profile: &mut crate::context::InteractionProfile, reduction: f64) {
+    profile.interaction_frequency = (profile.interaction_frequency - reduction).max(0.0);
+    profile.reciprocity_balance = (profile.reciprocity_balance - reduction * 0.4).max(0.0);
 }
 
 fn apply_person_shaping(context: &mut EcologicalContext, state: &IndividualState) {
@@ -800,11 +369,10 @@ fn apply_person_shaping(context: &mut EcologicalContext, state: &IndividualState
         hexaco.neuroticism(),
         grievance,
     );
-
     let person = state.person_characteristics();
     let boldness = (hexaco.extraversion() + person.curiosity_tendency_effective()) / 2.0;
-    let sensitivity = (hexaco.neuroticism() + (1.0 - person.emotional_regulation_assets_effective()))
-        / 2.0;
+    let sensitivity =
+        (hexaco.neuroticism() + (1.0 - person.emotional_regulation_assets_effective())) / 2.0;
     let sociability = (hexaco.extraversion() + person.social_capital_effective()) / 2.0;
     context.apply_person_to_context_modulation(boldness, sensitivity, sociability);
 }
@@ -814,128 +382,606 @@ fn apply_demand_shaping(context: &mut EcologicalContext, state: &IndividualState
     context.apply_demand_characteristics_shaping(demand);
 }
 
-fn apply_chronosystem_effects(
-    state: &mut IndividualState,
+// --- Microsystem and mesosystem layer ---
+
+fn add_microsystem_layer_targets(
+    target: &mut ContextTarget,
     context: &EcologicalContext,
-    time_scale: f32,
-    age_years: f64,
-    current_timestamp: Timestamp,
+    metrics: &InteractionMetrics,
+    inputs: &ContextTargetInputs<'_>,
+) {
+    add_engagement_isolation_targets(target, metrics);
+    for (_, microsystem) in context.microsystems_iter() {
+        add_microsystem_immediate_targets(target, microsystem);
+    }
+    add_context_to_person_targets(target, context, inputs.relationship_quality);
+    if !metrics.passes_reciprocity_gate() {
+        return;
+    }
+    let mesosystem = MesosystemState::compute(&context.microsystems);
+    let multiplier = mesosystem.microsystem_influence_weight;
+    add_microsystem_developmental_targets(target, context, multiplier);
+    add_mesosystem_spillover_targets(target, context, &mesosystem, multiplier);
+}
+
+fn add_context_to_person_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    relationship_quality: f64,
+) {
+    let (stress, loneliness) = context.compute_context_to_person_effects(relationship_quality);
+    target.add_monthly(ContextDimension::Stress, f64::from(stress));
+    target.add_monthly(ContextDimension::Loneliness, f64::from(loneliness));
+}
+
+fn add_engagement_isolation_targets(target: &mut ContextTarget, metrics: &InteractionMetrics) {
+    if !metrics.has_microsystems || metrics.frequency >= LOW_ENGAGEMENT_THRESHOLD {
+        return;
+    }
+    let deficit = (LOW_ENGAGEMENT_THRESHOLD - metrics.frequency).clamp(0.0, 1.0);
+    target.add_monthly(ContextDimension::Loneliness, deficit * 0.08);
+    target.add_monthly(ContextDimension::PerceivedReciprocalCaring, -deficit * 0.05);
+}
+
+fn add_microsystem_immediate_targets(target: &mut ContextTarget, microsystem: &Microsystem) {
+    add_work_immediate_targets(target, microsystem.work());
+    add_family_support_targets(target, microsystem.family());
+    add_family_load_targets(target, microsystem.family());
+    add_social_immediate_targets(target, microsystem.social());
+    add_education_immediate_targets(target, microsystem.education());
+    add_healthcare_immediate_targets(target, microsystem.healthcare());
+    add_religious_immediate_targets(target, microsystem.religious());
+    add_neighborhood_immediate_targets(target, microsystem.neighborhood());
+}
+
+fn add_work_immediate_targets(target: &mut ContextTarget, work: Option<&WorkContext>) {
+    let Some(work) = work else {
+        return;
+    };
+    let workload_excess = (work.workload_stress - 0.7).max(0.0);
+    target.add_monthly(ContextDimension::Stress, workload_excess * 0.15);
+    target.add_monthly(ContextDimension::Fatigue, workload_excess * 0.1);
+}
+
+fn add_family_support_targets(target: &mut ContextTarget, family: Option<&FamilyContext>) {
+    let Some(family) = family else {
+        return;
+    };
+    let role_multiplier = family.family_role.effect_multiplier();
+    let support_level = (family.family_satisfaction + family.warmth) / 2.0;
+    let support_buffer = (support_level - 0.6).max(0.0) * 0.1 * role_multiplier;
+    target.add_monthly(ContextDimension::Stress, -support_buffer);
+    target.add_monthly(ContextDimension::Loneliness, -support_buffer);
+    let warmth_boost = (family.warmth - 0.5).max(0.0) * 0.05 * role_multiplier;
+    target.add_monthly(ContextDimension::Valence, warmth_boost);
+}
+
+fn add_family_load_targets(target: &mut ContextTarget, family: Option<&FamilyContext>) {
+    let Some(family) = family else {
+        return;
+    };
+    let role_multiplier = family.family_role.effect_multiplier();
+    let caregiving_load = (family.caregiving_burden - 0.5).max(0.0) * role_multiplier;
+    target.add_monthly(ContextDimension::Stress, caregiving_load * 0.1);
+    target.add_monthly(ContextDimension::Fatigue, caregiving_load * 0.08);
+    let hostility_load = (family.hostility - 0.5).max(0.0) * role_multiplier;
+    target.add_monthly(ContextDimension::Stress, hostility_load * 0.05);
+}
+
+fn add_social_immediate_targets(target: &mut ContextTarget, social: Option<&SocialContext>) {
+    let Some(social) = social else {
+        return;
+    };
+    let support = (social.warmth - social.hostility).max(0.0);
+    target.add_monthly(ContextDimension::Loneliness, -support * 0.08);
+    let hostility_excess = (social.hostility - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::Stress, hostility_excess * 0.06);
+    let standing_boost = (social.group_standing - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::PerceivedCompetence, standing_boost * 0.05);
+    let unpredictability = (0.5 - social.predictability).max(0.0);
+    target.add_monthly(ContextDimension::Stress, unpredictability * 0.05);
+}
+
+fn add_education_immediate_targets(
+    target: &mut ContextTarget,
+    education: Option<&EducationContext>,
+) {
+    let Some(education) = education else {
+        return;
+    };
+    let demand = (education.cognitive_demand - 0.6).max(0.0);
+    target.add_monthly(ContextDimension::Stress, demand * 0.08);
+    target.add_monthly(ContextDimension::Fatigue, demand * 0.06);
+    let support = (education.competence_support - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::PerceivedCompetence, support * 0.1);
+    let warmth_boost = (education.warmth - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::Valence, warmth_boost * 0.04);
+    let hostility_excess = (education.hostility - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::Stress, hostility_excess * 0.07);
+    target.add_monthly(ContextDimension::SelfHate, hostility_excess * 0.05);
+}
+
+fn add_healthcare_immediate_targets(
+    target: &mut ContextTarget,
+    healthcare: Option<&HealthcareContext>,
+) {
+    let Some(healthcare) = healthcare else {
+        return;
+    };
+    let access_deficit = (0.5 - healthcare.access_frequency).max(0.0);
+    target.add_monthly(ContextDimension::Stress, access_deficit * 0.08);
+    target.add_monthly(ContextDimension::Hopelessness, access_deficit * 0.04);
+    let responsiveness = (healthcare.responsiveness - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::Stress, -responsiveness * 0.05);
+    let warmth_boost = (healthcare.warmth - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::Valence, warmth_boost * 0.03);
+    let hostility_excess = (healthcare.hostility - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::Stress, hostility_excess * 0.06);
+}
+
+fn add_religious_immediate_targets(
+    target: &mut ContextTarget,
+    religious: Option<&ReligiousContext>,
+) {
+    let Some(religious) = religious else {
+        return;
+    };
+    target.add_monthly(ContextDimension::Purpose, religious.ritual_frequency * 0.04);
+    let warmth_boost = (religious.warmth - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::Loneliness, -warmth_boost * 0.05);
+    let hostility_excess = (religious.hostility - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::SelfHate, hostility_excess * 0.05);
+}
+
+fn add_neighborhood_immediate_targets(
+    target: &mut ContextTarget,
+    neighborhood: Option<&NeighborhoodContext>,
+) {
+    let Some(neighborhood) = neighborhood else {
+        return;
+    };
+    let safety_deficit = (0.6 - neighborhood.safety).max(0.0);
+    target.add_monthly(ContextDimension::Stress, safety_deficit * 0.08);
+    let cohesion_boost = (neighborhood.cohesion - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::Loneliness, -cohesion_boost * 0.05);
+    let warmth_boost = (neighborhood.warmth - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::Valence, warmth_boost * 0.04);
+    let hostility_excess = (neighborhood.hostility - 0.5).max(0.0);
+    target.add_monthly(ContextDimension::Stress, hostility_excess * 0.05);
+}
+
+/// Developmental effects of each microsystem whose own proximal gate is open.
+fn add_microsystem_developmental_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    microsystem_multiplier: f64,
+) {
+    let open_microsystems = context
+        .microsystems_iter()
+        .map(|(_, microsystem)| microsystem)
+        .filter(|microsystem| passes_own_proximal_gate(microsystem));
+    for microsystem in open_microsystems {
+        add_developmental_targets_of(target, microsystem, microsystem_multiplier);
+    }
+}
+
+fn add_developmental_targets_of(
+    target: &mut ContextTarget,
+    microsystem: &Microsystem,
+    multiplier: f64,
+) {
+    add_demand_developmental_targets(target, microsystem, multiplier);
+    if let Some(family) = microsystem.family() {
+        add_family_developmental_targets(target, family, multiplier);
+    }
+    if let Some(social) = microsystem.social() {
+        let warmth_boost = (social.warmth - 0.6).max(0.0);
+        let caring = warmth_boost * 0.03 * multiplier;
+        target.add_monthly(ContextDimension::PerceivedReciprocalCaring, caring);
+    }
+}
+
+/// Chronic stress from heavy workload and demanding schooling.
+fn add_demand_developmental_targets(
+    target: &mut ContextTarget,
+    microsystem: &Microsystem,
+    multiplier: f64,
+) {
+    if let Some(work) = microsystem.work() {
+        let workload_excess = (work.workload_stress - 0.7).max(0.0);
+        target.add_monthly(
+            ContextDimension::Stress,
+            workload_excess * 0.04 * multiplier,
+        );
+    }
+    if let Some(education) = microsystem.education() {
+        let demand = (education.cognitive_demand - 0.6).max(0.0);
+        target.add_monthly(ContextDimension::Stress, demand * 0.02 * multiplier);
+    }
+}
+
+fn add_family_developmental_targets(
+    target: &mut ContextTarget,
+    family: &FamilyContext,
+    multiplier: f64,
+) {
+    let warmth_boost = (family.warmth - 0.6).max(0.0);
+    let warmth_caring = warmth_boost * 0.04 * multiplier;
+    target.add_monthly(ContextDimension::PerceivedReciprocalCaring, warmth_caring);
+    let cohesion_deficit = (0.5 - family.cohesion).max(0.0);
+    let loneliness = cohesion_deficit * 0.06 * multiplier;
+    target.add_monthly(ContextDimension::Loneliness, loneliness);
+    let deficit_caring = cohesion_deficit * 0.04 * multiplier;
+    target.add_monthly(ContextDimension::PerceivedReciprocalCaring, -deficit_caring);
+}
+
+fn add_mesosystem_spillover_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    mesosystem: &MesosystemState,
+    multiplier: f64,
+) {
+    let shared_membership_benefit = (mesosystem.shared_membership_strength * 0.5).clamp(0.0, 1.0);
+    let shared_membership_multiplier = 1.0 - shared_membership_benefit;
+    for (from_id, to_id) in context.list_linkages() {
+        let total_spillover =
+            context.get_spillover(&from_id, &to_id) + context.get_spillover(&to_id, &from_id);
+        let stress = total_spillover * 0.1 * shared_membership_multiplier * multiplier;
+        target.add_monthly(ContextDimension::Stress, stress);
+    }
+    add_mesosystem_balance_targets(target, context, mesosystem, multiplier);
+}
+
+fn add_mesosystem_balance_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    mesosystem: &MesosystemState,
+    multiplier: f64,
+) {
+    let role_conflict = compute_role_conflict(context);
+    target.add_monthly(ContextDimension::Stress, role_conflict * 0.1 * multiplier);
+    let family_support = mesosystem.family_social_support.max(0.0) * 0.06 * multiplier;
+    target.add_monthly(ContextDimension::Stress, -family_support);
+    target.add_monthly(ContextDimension::Loneliness, -family_support);
+    let work_social_conflict = mesosystem.work_social_conflict.max(0.0);
+    target.add_monthly(
+        ContextDimension::Stress,
+        work_social_conflict * 0.06 * multiplier,
+    );
+    let inconsistency = (1.0 - mesosystem.mesosystem_consistency).max(0.0);
+    target.add_monthly(ContextDimension::Stress, inconsistency * 0.05 * multiplier);
+}
+
+fn compute_role_conflict(context: &EcologicalContext) -> f64 {
+    let demanding_jobs = context
+        .microsystems_iter()
+        .filter_map(|(_, microsystem)| microsystem.work())
+        .filter(|work| work.workload_stress > 0.6)
+        .count();
+    let caregiving_families = context
+        .microsystems_iter()
+        .filter_map(|(_, microsystem)| microsystem.family())
+        .filter(|family| family.caregiving_burden > 0.4)
+        .count();
+    let conflict = 0.3 * (demanding_jobs * caregiving_families) as f64;
+    conflict.clamp(0.0, 1.0)
+}
+
+// --- Exosystem layer ---
+
+fn add_exosystem_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    life_stage: LifeStage,
+) {
+    let rule_of_law = context.macrosystem().institutional_structure.rule_of_law;
+    let reliability = 1.0 + (1.0 - rule_of_law);
+    add_exosystem_service_targets(target, context, reliability);
+    add_exosystem_resource_targets(target, context, reliability);
+    if matches!(life_stage, LifeStage::Child | LifeStage::Adolescent) {
+        add_parent_capacity_targets(target, context);
+    }
+}
+
+fn add_exosystem_service_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    reliability: f64,
+) {
+    let exosystem = context.exosystem();
+    let health_access = exosystem.health_system_access;
+    let health_deficit = (0.5 - health_access).max(0.0) * reliability;
+    target.add_monthly(ContextDimension::Stress, health_deficit * 0.08);
+    target.add_monthly(ContextDimension::Hopelessness, health_deficit * 0.04);
+    let health_bonus = (health_access - 0.7).max(0.0) * 0.05;
+    target.add_monthly(ContextDimension::Stress, -health_bonus);
+    let education = exosystem.educational_system_quality;
+    let education_bonus = (education - 0.7).max(0.0) * 0.06;
+    let education_deficit = (0.4 - education).max(0.0) * 0.08 * reliability;
+    let competence = education_bonus - education_deficit;
+    target.add_monthly(ContextDimension::PerceivedCompetence, competence);
+    add_community_service_targets(target, context, reliability);
+}
+
+fn add_community_service_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    reliability: f64,
+) {
+    let services = context.exosystem().community_services_availability;
+    let services_deficit = (0.4 - services).max(0.0) * 0.08 * reliability;
+    let services_bonus = (services - 0.7).max(0.0) * 0.05;
+    let loneliness = services_deficit - services_bonus;
+    target.add_monthly(ContextDimension::Loneliness, loneliness);
+    target.add_monthly(ContextDimension::Stress, services_deficit);
+}
+
+fn add_exosystem_resource_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    reliability: f64,
+) {
+    let exosystem = context.exosystem();
+    let deficit = (0.5 - exosystem.resource_availability).max(0.0) * reliability;
+    target.add_monthly(ContextDimension::EmotionalRegulationAssets, -deficit * 0.1);
+    target.add_monthly(ContextDimension::Stress, deficit * 0.1);
+    target.add_monthly(ContextDimension::Loneliness, deficit * 0.05);
+    let pressure = (0.4 - exosystem.institutional_support).max(0.0) * 0.5 * reliability;
+    target.add_monthly(ContextDimension::Reactance, pressure * 0.05);
+}
+
+fn add_parent_capacity_targets(target: &mut ContextTarget, context: &EcologicalContext) {
+    let Some(capacity) = context.exosystem().parent_capacity() else {
+        return;
+    };
+    let deficit = (0.5 - capacity).max(0.0);
+    target.add_monthly(ContextDimension::PerceivedReciprocalCaring, -deficit * 0.02);
+    target.add_monthly(ContextDimension::Loneliness, deficit * 0.03);
+}
+
+// --- Macrosystem layer ---
+
+fn add_macrosystem_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    inputs: &ContextTargetInputs<'_>,
+) {
+    let macrosystem = context
+        .macrosystem()
+        .interpolate_for_timestamp(context.chronosystem(), inputs.timestamp);
+    let stage = life_stage_macrosystem_multiplier(inputs.life_stage);
+    add_macrosystem_value_targets(target, &macrosystem, stage);
+    add_macrosystem_structure_targets(target, &macrosystem, stage, inputs.relationship_quality);
+    add_uncertainty_avoidance_targets(target, context, &macrosystem, stage);
+}
+
+fn add_macrosystem_value_targets(
+    target: &mut ContextTarget,
+    macrosystem: &MacrosystemContext,
+    stage: f64,
+) {
+    let belonging = (1.0 - macrosystem.belonging_need_weight()) * 0.05 * stage;
+    target.add_monthly(ContextDimension::Loneliness, belonging);
+    let autonomy = (macrosystem.autonomy_need_weight() - 1.0) * 0.05 * stage;
+    target.add_monthly(ContextDimension::Purpose, autonomy);
+    target.add_monthly(
+        ContextDimension::Stress,
+        macrosystem.cultural_stress * 0.05 * stage,
+    );
+    let trauma = (macrosystem.collective_trauma - 0.3).max(0.0);
+    target.add_monthly(ContextDimension::Stress, trauma * 0.08 * stage);
+    target.add_monthly(ContextDimension::Hopelessness, trauma * 0.05 * stage);
+    let inequality = (macrosystem.economic_inequality - 0.6).max(0.0);
+    target.add_monthly(ContextDimension::Grievance, inequality * 0.08 * stage);
+    target.add_monthly(ContextDimension::Stress, inequality * 0.05 * stage);
+}
+
+fn add_macrosystem_structure_targets(
+    target: &mut ContextTarget,
+    macrosystem: &MacrosystemContext,
+    stage: f64,
+    relationship_quality: f64,
+) {
+    let structure = &macrosystem.institutional_structure;
+    let mobility_deficit = (0.4 - structure.social_mobility).max(0.0) * 0.08 * stage;
+    target.add_monthly(ContextDimension::Hopelessness, mobility_deficit);
+    target.add_monthly(ContextDimension::PerceivedCompetence, -mobility_deficit);
+    let corruption = (structure.corruption_level - 0.5).max(0.0);
+    let distrust = corruption * 0.08 * stage;
+    target.add_monthly(ContextDimension::TrustorPropensity, -distrust);
+    target.add_monthly(ContextDimension::Stress, corruption * 0.04 * stage);
+    add_hierarchy_enforcement_targets(target, macrosystem, stage, relationship_quality);
+}
+
+/// Stress from hierarchy norms enforced on people with weak relationships.
+fn add_hierarchy_enforcement_targets(
+    target: &mut ContextTarget,
+    macrosystem: &MacrosystemContext,
+    stage: f64,
+    relationship_quality: f64,
+) {
+    let constraints = macrosystem.constraint_set();
+    let hierarchy_penalty = constraints.hierarchy_violation_penalty.max(0.0);
+    let violation_factor = (1.0 - relationship_quality).max(0.0);
+    let enforcement = hierarchy_penalty * violation_factor * 0.05 * stage;
+    target.add_monthly(ContextDimension::Stress, enforcement);
+}
+
+fn add_uncertainty_avoidance_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    macrosystem: &MacrosystemContext,
+    stage: f64,
+) {
+    let Some(average) = average_work_predictability(context) else {
+        return;
+    };
+    let avoidance = macrosystem.cultural_orientation.uncertainty_avoidance;
+    let stress = (avoidance - average).max(0.0) * 0.05 * stage;
+    target.add_monthly(ContextDimension::Stress, stress);
+}
+
+fn average_work_predictability(context: &EcologicalContext) -> Option<f64> {
+    let predictabilities: Vec<f64> = context
+        .microsystems_iter()
+        .filter_map(|(_, microsystem)| microsystem.work())
+        .map(|work| work.predictability)
+        .collect();
+    let count = predictabilities.len() as f64;
+    (count > 0.0).then(|| predictabilities.iter().sum::<f64>() / count)
+}
+
+fn life_stage_macrosystem_multiplier(stage: LifeStage) -> f64 {
+    match stage {
+        LifeStage::Child => 0.7,
+        LifeStage::Adolescent => 0.9,
+        LifeStage::YoungAdult => 0.6,
+        LifeStage::Adult | LifeStage::MatureAdult | LifeStage::Elder => 0.5,
+    }
+}
+
+// --- Chronosystem layer ---
+
+fn add_chronosystem_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    inputs: &ContextTargetInputs<'_>,
 ) {
     let chronosystem = context.chronosystem();
-    let sensitivity_multiplier = chronosystem
+    let sensitivity = critical_period_sensitivity(context, inputs.age_years);
+    let off_time = chronosystem.total_off_time_stress() * 0.1 * sensitivity;
+    target.add_monthly(ContextDimension::Stress, off_time);
+    add_historical_period_targets(target, context, sensitivity);
+    add_non_normative_event_targets(target, context, inputs.timestamp, sensitivity);
+    add_cohort_stress_targets(target, context, sensitivity);
+    let plasticity_boost = chronosystem.turning_point_plasticity_boost(inputs.timestamp);
+    let boost = plasticity_boost * 0.05 * sensitivity;
+    target.add_monthly(ContextDimension::CuriosityTendency, boost);
+    target.add_monthly(ContextDimension::ExperienceDiversity, boost);
+}
+
+/// Largest amplification of the critical periods active at this age (1 = none).
+pub(crate) fn critical_period_sensitivity(context: &EcologicalContext, age_years: f64) -> f64 {
+    context
+        .chronosystem()
         .critical_periods()
         .iter()
         .filter(|period| period.is_active(age_years))
         .map(|period| period.amplification)
-        .fold(1.0_f64, f64::max);
-    let sensitivity = sensitivity_multiplier as f32;
+        .fold(1.0_f64, f64::max)
+}
 
-    let off_time_stress = chronosystem.total_off_time_stress();
-    let off_time_delta = (off_time_stress * 0.1) as f32 * sensitivity;
-    state
-        .needs_mut()
-        .add_stress_delta(off_time_delta * time_scale);
-
-    let historical = chronosystem.historical_period();
+fn add_historical_period_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    sensitivity: f64,
+) {
+    let historical = context.chronosystem().historical_period();
     let instability = (0.5 - historical.stability_level).max(0.0);
-    let instability_delta = (instability * 0.03) as f32 * sensitivity;
-    state
-        .needs_mut()
-        .add_stress_delta(instability_delta * time_scale);
-
+    target.add_monthly(ContextDimension::Stress, instability * 0.03 * sensitivity);
     let scarcity = (historical.resource_scarcity - 0.5).max(0.0);
-    let scarcity_delta = (scarcity * 0.02) as f32 * sensitivity;
-    state
-        .disposition_mut()
-        .add_grievance_delta(scarcity_delta * time_scale);
+    target.add_monthly(ContextDimension::Grievance, scarcity * 0.02 * sensitivity);
+    let distrust = (0.5 - historical.institutional_trust).max(0.0);
+    target.add_monthly(
+        ContextDimension::TrustorPropensity,
+        -distrust * 0.05 * sensitivity,
+    );
+}
 
-    let institutional_trust = (0.5 - historical.institutional_trust).max(0.0);
-    if institutional_trust > 0.0 {
-        let trust_delta = (institutional_trust * 0.05) as f32 * sensitivity;
-        state
-            .disposition_mut()
-            .add_trustor_propensity_delta(-trust_delta * time_scale);
-    }
-
-    let current_year = current_timestamp.year();
-    for event in chronosystem.non_normative_events() {
+fn add_non_normative_event_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    timestamp: Timestamp,
+    sensitivity: f64,
+) {
+    let current_year = timestamp.year();
+    let events = context.chronosystem().non_normative_events();
+    let active_events = events.iter().filter(|event| {
         let end_year = event.end_year.unwrap_or(current_year);
-        if current_year >= event.start_year && current_year <= end_year {
-            let stress_delta = (event.severity * 0.05) as f32 * sensitivity;
-            let hopelessness_delta = (event.severity * 0.03) as f32 * sensitivity;
-            state
-                .needs_mut()
-                .add_stress_delta(stress_delta * time_scale);
-            state
-                .mental_health_mut()
-                .add_hopelessness_delta(hopelessness_delta * time_scale);
-        }
+        current_year >= event.start_year && current_year <= end_year
+    });
+    for event in active_events {
+        let severity = event.severity * sensitivity;
+        target.add_monthly(ContextDimension::Stress, severity * 0.05);
+        target.add_monthly(ContextDimension::Hopelessness, severity * 0.03);
     }
+}
 
-    let cohort_effects = chronosystem.cohort_effects();
-    let birth_era = cohort_effects.birth_era;
-    let current_era = BirthEra::from_label(&historical.era_name).unwrap_or(BirthEra::Unknown);
-
-    if birth_era != BirthEra::Unknown {
-        if birth_era == BirthEra::Crisis && historical.stability_level < 0.7 {
-            state
-                .needs_mut()
-                .add_stress_delta(0.1 * time_scale * sensitivity);
-        }
-
-        let cohort_affinity: f64 = if current_era == birth_era { 1.0 } else { 0.8 };
-
-        if (cohort_affinity - 1.0).abs() > f64::EPSILON {
-            let cultural_stress = context.macrosystem().cultural_stress;
-            let stress_delta = (cultural_stress * cohort_affinity - cultural_stress) * 0.05;
-            state
-                .needs_mut()
-                .add_stress_delta((stress_delta as f32) * time_scale * sensitivity);
-        }
+/// Stress from the person's birth cohort living through the current era.
+fn add_cohort_stress_targets(
+    target: &mut ContextTarget,
+    context: &EcologicalContext,
+    sensitivity: f64,
+) {
+    let chronosystem = context.chronosystem();
+    let birth_era = chronosystem.cohort_effects().birth_era;
+    let historical = chronosystem.historical_period();
+    if birth_era == BirthEra::Unknown {
+        return;
     }
-
-    let plasticity_boost = chronosystem.turning_point_plasticity_boost(current_timestamp);
-    if plasticity_boost > 0.0 {
-        let boost_delta = (plasticity_boost * 0.05) as f32 * sensitivity;
-        state
-            .person_characteristics_mut()
-            .curiosity_tendency_mut()
-            .add_delta(boost_delta * time_scale);
-        state
-            .person_characteristics_mut()
-            .experience_diversity_mut()
-            .add_delta(boost_delta * time_scale);
+    if birth_era == BirthEra::Crisis && historical.stability_level < 0.7 {
+        target.add_monthly(ContextDimension::Stress, 0.1 * sensitivity);
     }
+    if historical.era != birth_era {
+        let cultural_stress = context.macrosystem().cultural_stress;
+        let stress = (cultural_stress * 0.8 - cultural_stress) * 0.05 * sensitivity;
+        target.add_monthly(ContextDimension::Stress, stress);
+    }
+}
 
-    let cohort_weight = chronosystem.cohort_effect_weight(current_era);
-    // Apply cohort effects based on birth era (skip for Unknown or zero weight)
-    if cohort_weight > 0.0 {
-        let weight = cohort_weight as f32;
-        let hexaco = state.hexaco_mut();
-        // Use if-let chains to avoid unreachable match arm for Unknown
-        if birth_era == BirthEra::Crisis {
-            let value = hexaco.neuroticism();
-            hexaco.set_neuroticism((value + 0.1 * weight).clamp(-1.0, 1.0));
-        } else if birth_era == BirthEra::Stability {
-            let value = hexaco.openness();
-            hexaco.set_openness((value + 0.05 * weight).clamp(-1.0, 1.0));
-        } else if birth_era == BirthEra::Scarcity {
-            let value = hexaco.conscientiousness();
-            hexaco.set_conscientiousness((value + 0.1 * weight).clamp(-1.0, 1.0));
-        } else {
-            let openness = hexaco.openness();
-            let extraversion = hexaco.extraversion();
-            hexaco.set_openness((openness + 0.1 * weight).clamp(-1.0, 1.0));
-            hexaco.set_extraversion((extraversion + 0.05 * weight).clamp(-1.0, 1.0));
-        }
+/// One-shot personality and attachment offset from the person's birth cohort.
+///
+/// Applied once per query, outside the segment loop.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct CohortOffset {
+    pub(crate) neuroticism: f32,
+    pub(crate) openness: f32,
+    pub(crate) conscientiousness: f32,
+    pub(crate) extraversion: f32,
+    pub(crate) attachment_anxiety: f32,
+    pub(crate) attachment_avoidance: f32,
+}
 
-        let attachment = state.attachment_mut();
-        if birth_era == BirthEra::Crisis {
-            attachment.add_anxiety_delta(0.1 * weight);
-        } else if birth_era == BirthEra::Stability {
-            attachment.add_avoidance_delta(-0.1 * weight);
-        }
-        // BirthEra::Unknown: no cohort effects applied
+impl CohortOffset {
+    /// The HEXACO part, one entry per trait it can move.
+    pub(crate) fn personality_shifts(&self) -> [(HexacoPath, f32); 4] {
+        [
+            (HexacoPath::Neuroticism, self.neuroticism),
+            (HexacoPath::Openness, self.openness),
+            (HexacoPath::Conscientiousness, self.conscientiousness),
+            (HexacoPath::Extraversion, self.extraversion),
+        ]
+    }
+}
+
+/// Cohort offset for the birth era in `context`, weighted by whether the
+/// current era matches it.
+#[must_use]
+pub(crate) fn cohort_offset(context: &EcologicalContext) -> CohortOffset {
+    let chronosystem = context.chronosystem();
+    let weight = chronosystem.cohort_effect_weight(chronosystem.historical_period().era) as f32;
+    let birth_era = chronosystem.cohort_effects().birth_era;
+    let [neuroticism, openness, conscientiousness, extraversion, anxiety, avoidance] =
+        cohort_shift_per_unit_weight(birth_era).map(|shift| shift * weight);
+    CohortOffset {
+        neuroticism,
+        openness,
+        conscientiousness,
+        extraversion,
+        attachment_anxiety: anxiety,
+        attachment_avoidance: avoidance,
+    }
+}
+
+/// Shifts per unit cohort weight: neuroticism, openness, conscientiousness,
+/// extraversion, attachment anxiety, attachment avoidance.
+fn cohort_shift_per_unit_weight(birth_era: BirthEra) -> [f32; 6] {
+    match birth_era {
+        BirthEra::Crisis => [0.1, 0.0, 0.0, 0.0, 0.1, 0.0],
+        BirthEra::Stability => [0.0, 0.05, 0.0, 0.0, 0.0, -0.1],
+        BirthEra::Scarcity => [0.0, 0.0, 0.1, 0.0, 0.0, 0.0],
+        BirthEra::Expansion => [0.0, 0.1, 0.0, 0.05, 0.0, 0.0],
+        BirthEra::Unknown => [0.0; 6],
     }
 }
 
@@ -948,7 +994,8 @@ mod tests {
         ReligiousContext, SocialContext, TurningPoint, TurningPointDomain, WorkContext,
     };
     use crate::enums::{BirthEra, LifeStage};
-    use crate::types::{EventId, MicrosystemId, Timestamp};
+    use crate::state::{half_life_decay_factor, state_value_dimension_for};
+    use crate::types::{Duration, EventId, MicrosystemId, Timestamp};
 
     const TEST_AGE_DAYS: u64 = 365 * 30;
 
@@ -975,16 +1022,63 @@ mod tests {
         life_stage: LifeStage,
         current_timestamp: Timestamp,
     ) -> IndividualState {
-        let age_years = age_years_for_stage(life_stage);
-        apply_context_effects(
-            state,
+        let inputs = ContextTargetInputs {
             context,
+            declared_state: &state,
             relationship_quality,
-            duration,
             life_stage,
-            age_years,
-            current_timestamp,
-        )
+            age_years: age_years_for_stage(life_stage),
+            timestamp: current_timestamp,
+        };
+        let target = compute_context_target(&inputs).target;
+        relax_toward_target(state, &target, duration)
+    }
+
+    /// The state after its context term relaxes from 0 toward `target` for
+    /// `duration`, each dimension at its own half-life (one segment of the walk).
+    fn relax_toward_target(
+        mut state: IndividualState,
+        target: &ContextTarget,
+        duration: Duration,
+    ) -> IndividualState {
+        for dimension in ContextDimension::ALL {
+            let table_entry = state_value_dimension_for(dimension.state_path()).unwrap();
+            let value = (table_entry.state_value_mut)(&mut state);
+            let half_life = value.decay_half_life().unwrap();
+            let remaining = half_life_decay_factor(duration.as_seconds() as f64, half_life);
+            value.add_delta((target.level(dimension) * (1.0 - remaining)) as f32);
+        }
+        state
+    }
+
+    fn add_levels_into(state: &mut IndividualState, target: &ContextTarget) {
+        for dimension in ContextDimension::ALL {
+            let table_entry = state_value_dimension_for(dimension.state_path()).unwrap();
+            (table_entry.state_value_mut)(state).add_delta(target.level(dimension) as f32);
+        }
+    }
+
+    fn mesosystem_spillover_test(state: &mut IndividualState, context: &EcologicalContext) {
+        let mut target = ContextTarget::default();
+        let mesosystem = MesosystemState::compute(&context.microsystems);
+        add_mesosystem_spillover_targets(&mut target, context, &mesosystem, 1.0);
+        add_levels_into(state, &target);
+    }
+
+    fn exosystem_test(state: &mut IndividualState, context: &EcologicalContext, stage: LifeStage) {
+        let mut target = ContextTarget::default();
+        add_exosystem_targets(&mut target, context, stage);
+        add_levels_into(state, &target);
+    }
+
+    fn microsystem_developmental_test(
+        state: &mut IndividualState,
+        context: &EcologicalContext,
+        multiplier: f64,
+    ) {
+        let mut target = ContextTarget::default();
+        add_microsystem_developmental_targets(&mut target, context, multiplier);
+        add_levels_into(state, &target);
     }
 
     fn gated_family_context(frequency: f64, complexity: f64) -> EcologicalContext {
@@ -1278,7 +1372,7 @@ mod tests {
         assert_eq!(updated_linkages[0].1, to_id);
 
         let mut state = IndividualState::new();
-        apply_mesosystem_spillover(&mut state, &context, 1.0, 1.0);
+        mesosystem_spillover_test(&mut state, &context);
 
         assert!(state.needs().stress().delta() > 0.0);
     }
@@ -1308,7 +1402,7 @@ mod tests {
         assert!(context.get_spillover(&social_id, &education_id) > 0.0);
 
         let mut state = IndividualState::new();
-        apply_mesosystem_spillover(&mut state, &context, 1.0, 1.0);
+        mesosystem_spillover_test(&mut state, &context);
 
         assert!(state.needs().stress().delta() > 0.0);
     }
@@ -1343,7 +1437,7 @@ mod tests {
         );
 
         let mut baseline_state = IndividualState::new();
-        apply_mesosystem_spillover(&mut baseline_state, &baseline, 1.0, 1.0);
+        mesosystem_spillover_test(&mut baseline_state, &baseline);
 
         let mut conflict = baseline.clone();
         let family = conflict
@@ -1353,7 +1447,7 @@ mod tests {
         family.caregiving_burden = 0.6;
 
         let mut conflict_state = IndividualState::new();
-        apply_mesosystem_spillover(&mut conflict_state, &conflict, 1.0, 1.0);
+        mesosystem_spillover_test(&mut conflict_state, &conflict);
 
         assert!(conflict_state.needs().stress().delta() > baseline_state.needs().stress().delta());
     }
@@ -1419,7 +1513,7 @@ mod tests {
         );
 
         let mut consistent_state = IndividualState::new();
-        apply_mesosystem_spillover(&mut consistent_state, &consistent, 1.0, 1.0);
+        mesosystem_spillover_test(&mut consistent_state, &consistent);
 
         let mut inconsistent = EcologicalContext::default();
 
@@ -1459,7 +1553,7 @@ mod tests {
         );
 
         let mut inconsistent_state = IndividualState::new();
-        apply_mesosystem_spillover(&mut inconsistent_state, &inconsistent, 1.0, 1.0);
+        mesosystem_spillover_test(&mut inconsistent_state, &inconsistent);
 
         assert!(
             inconsistent_state.needs().stress().delta() > consistent_state.needs().stress().delta()
@@ -1516,10 +1610,10 @@ mod tests {
         );
 
         let mut no_overlap_state = IndividualState::new();
-        apply_mesosystem_spillover(&mut no_overlap_state, &no_overlap, 1.0, 1.0);
+        mesosystem_spillover_test(&mut no_overlap_state, &no_overlap);
 
         let mut overlap_state = IndividualState::new();
-        apply_mesosystem_spillover(&mut overlap_state, &overlap, 1.0, 1.0);
+        mesosystem_spillover_test(&mut overlap_state, &overlap);
 
         assert!(overlap_state.needs().stress().delta() < no_overlap_state.needs().stress().delta());
     }
@@ -1631,7 +1725,7 @@ mod tests {
             .perceived_reciprocal_caring()
             .delta();
 
-        apply_exosystem_effects(&mut state, &context, 1.0, LifeStage::Child);
+        exosystem_test(&mut state, &context, LifeStage::Child);
 
         assert!(
             (state.social_cognition().loneliness().delta() - before_loneliness).abs()
@@ -1866,7 +1960,7 @@ mod tests {
     fn crisis_cohort_increases_neuroticism() {
         let mut context = EcologicalContext::default();
         context.macrosystem_mut().cultural_stress = 0.0;
-        context.chronosystem_mut().historical_period_mut().era_name = "Crisis".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Crisis;
         context
             .chronosystem_mut()
             .historical_period_mut()
@@ -1882,16 +1976,17 @@ mod tests {
             test_timestamp(),
         );
 
-        assert!(result.hexaco().neuroticism() > 0.0);
+        let offset = cohort_offset(&context);
+        assert!(offset.neuroticism > 0.0);
         assert!(result.needs().stress().delta() > 0.0);
-        assert!(result.attachment().anxiety().delta() > 0.0);
+        assert!(offset.attachment_anxiety > 0.0);
     }
 
     #[test]
     fn cohort_affinity_scales_cultural_stress() {
         let mut matching = EcologicalContext::default();
         matching.macrosystem_mut().cultural_stress = 0.6;
-        matching.chronosystem_mut().historical_period_mut().era_name = "Stability".to_string();
+        matching.chronosystem_mut().historical_period_mut().era = BirthEra::Stability;
         matching
             .chronosystem_mut()
             .historical_period_mut()
@@ -1922,9 +2017,12 @@ mod tests {
     }
 
     #[test]
-    fn duration_scales_cumulative_effects() {
+    fn longer_segment_moves_slow_dimension_closer_to_target() {
         let mut context = EcologicalContext::default();
-        context.macrosystem_mut().cultural_stress = 0.8;
+        context
+            .macrosystem_mut()
+            .institutional_structure
+            .corruption_level = 0.9;
 
         let state = IndividualState::new();
         let short = apply_context_effects_test(
@@ -1944,7 +2042,10 @@ mod tests {
             test_timestamp(),
         );
 
-        assert!(long.needs().stress().delta() > short.needs().stress().delta());
+        let short_drop = short.disposition().trustor_propensity().delta();
+        let long_drop = long.disposition().trustor_propensity().delta();
+        assert!(short_drop < 0.0);
+        assert!(long_drop < short_drop);
     }
 
     #[test]
@@ -2360,7 +2461,7 @@ mod tests {
         context.add_microsystem(family_id, Microsystem::new_family(family));
 
         let mut state = IndividualState::new();
-        apply_mesosystem_spillover(&mut state, &context, 1.0, 1.0);
+        mesosystem_spillover_test(&mut state, &context);
 
         assert!(state.needs().stress().delta() <= 0.01);
     }
@@ -2382,7 +2483,7 @@ mod tests {
         context.add_microsystem(family_id, Microsystem::new_family(family));
 
         let mut state = IndividualState::new();
-        apply_mesosystem_spillover(&mut state, &context, 1.0, 1.0);
+        mesosystem_spillover_test(&mut state, &context);
 
         let initial_stress = state.needs().stress().delta();
         assert!(initial_stress <= 0.01);
@@ -2415,7 +2516,7 @@ mod tests {
         );
 
         let mut state = IndividualState::new();
-        apply_mesosystem_spillover(&mut state, &consistent, 1.0, 1.0);
+        mesosystem_spillover_test(&mut state, &consistent);
 
         assert!(state.needs().stress().delta() <= 0.0);
     }
@@ -2583,7 +2684,7 @@ mod tests {
     fn cohort_weight_zero_skips_hexaco_modification() {
         let mut context = EcologicalContext::default();
         context.macrosystem_mut().cultural_stress = 0.0;
-        context.chronosystem_mut().historical_period_mut().era_name = "Unknown".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Unknown;
 
         let state = IndividualState::new();
         let result = apply_context_effects_test(
@@ -2605,7 +2706,7 @@ mod tests {
         context.macrosystem_mut().cultural_stress = 0.0;
         context.chronosystem_mut().cohort_effects_mut().birth_era = BirthEra::Unknown;
         // Ensure cohort_weight > 0.0 to enter the match statement
-        context.chronosystem_mut().historical_period_mut().era_name = "Stability".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Stability;
 
         let state = IndividualState::new();
         let result = apply_context_effects_test(
@@ -2630,7 +2731,7 @@ mod tests {
     fn stability_cohort_increases_openness() {
         let mut context = EcologicalContext::default();
         context.macrosystem_mut().cultural_stress = 0.0;
-        context.chronosystem_mut().historical_period_mut().era_name = "Stability".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Stability;
         context.chronosystem_mut().cohort_effects_mut().birth_era = BirthEra::Stability;
 
         let state = IndividualState::new();
@@ -2644,15 +2745,17 @@ mod tests {
             test_timestamp(),
         );
 
-        assert!(result.hexaco().openness() > initial_openness);
-        assert!(result.attachment().avoidance().delta() < 0.0);
+        let offset = cohort_offset(&context);
+        let _ = result;
+        assert!(initial_openness + offset.openness > initial_openness);
+        assert!(offset.attachment_avoidance < 0.0);
     }
 
     #[test]
     fn scarcity_cohort_increases_conscientiousness() {
         let mut context = EcologicalContext::default();
         context.macrosystem_mut().cultural_stress = 0.0;
-        context.chronosystem_mut().historical_period_mut().era_name = "Scarcity".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Scarcity;
         context.chronosystem_mut().cohort_effects_mut().birth_era = BirthEra::Scarcity;
 
         let state = IndividualState::new();
@@ -2666,14 +2769,15 @@ mod tests {
             test_timestamp(),
         );
 
-        assert!(result.hexaco().conscientiousness() > initial_cons);
+        let _ = result;
+        assert!(initial_cons + cohort_offset(&context).conscientiousness > initial_cons);
     }
 
     #[test]
     fn expansion_cohort_increases_openness_and_extraversion() {
         let mut context = EcologicalContext::default();
         context.macrosystem_mut().cultural_stress = 0.0;
-        context.chronosystem_mut().historical_period_mut().era_name = "Expansion".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Expansion;
         context.chronosystem_mut().cohort_effects_mut().birth_era = BirthEra::Expansion;
 
         let state = IndividualState::new();
@@ -2688,15 +2792,17 @@ mod tests {
             test_timestamp(),
         );
 
-        assert!(result.hexaco().openness() > initial_openness);
-        assert!(result.hexaco().extraversion() > initial_extraversion);
+        let offset = cohort_offset(&context);
+        let _ = result;
+        assert!(initial_openness + offset.openness > initial_openness);
+        assert!(initial_extraversion + offset.extraversion > initial_extraversion);
     }
 
     #[test]
     fn cohort_affinity_matching_era() {
         let mut context = EcologicalContext::default();
         context.macrosystem_mut().cultural_stress = 0.6;
-        context.chronosystem_mut().historical_period_mut().era_name = "Crisis".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Crisis;
         context.chronosystem_mut().cohort_effects_mut().birth_era = BirthEra::Crisis;
 
         let result = apply_context_effects_test(
@@ -2715,7 +2821,7 @@ mod tests {
     fn birth_era_crisis_during_unstable_period_increases_stress() {
         let mut context = EcologicalContext::default();
         context.macrosystem_mut().cultural_stress = 0.0;
-        context.chronosystem_mut().historical_period_mut().era_name = "Crisis".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Crisis;
         context
             .chronosystem_mut()
             .historical_period_mut()
@@ -2739,7 +2845,7 @@ mod tests {
     fn birth_era_crisis_during_stable_period_skips_stress_bump() {
         let mut context = EcologicalContext::default();
         context.macrosystem_mut().cultural_stress = 0.0;
-        context.chronosystem_mut().historical_period_mut().era_name = "Crisis".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Crisis;
         context
             .chronosystem_mut()
             .historical_period_mut()
@@ -2776,27 +2882,13 @@ mod tests {
 
     #[test]
     fn family_support_below_threshold() {
-        let mut context = EcologicalContext::default();
-        context.macrosystem_mut().cultural_stress = 0.0;
-        let family_id = MicrosystemId::new("family").unwrap();
         let mut family = FamilyContext::default();
         family.family_satisfaction = 0.5;
         family.warmth = 0.5;
-        family.interaction_profile.interaction_frequency = 0.8;
-        family.interaction_profile.interaction_complexity = 0.8;
-        context.add_microsystem(family_id, Microsystem::new_family(family));
-
-        let state = IndividualState::new();
-        let result = apply_context_effects_test(
-            state.clone(),
-            &context,
-            0.6,
-            Duration::days(30),
-            LifeStage::Adult,
-            test_timestamp(),
-        );
-
-        assert!(result.needs().stress().delta() <= state.needs().stress().delta() + 0.05);
+        let mut target = ContextTarget::default();
+        add_family_support_targets(&mut target, Some(&family));
+        assert!(target.level(ContextDimension::Stress).abs() < f64::EPSILON);
+        assert!(target.level(ContextDimension::Loneliness).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -2884,26 +2976,16 @@ mod tests {
 
     #[test]
     fn hostility_below_threshold() {
-        let mut context = EcologicalContext::default();
-        context.macrosystem_mut().cultural_stress = 0.0;
-        let family_id = MicrosystemId::new("family").unwrap();
         let mut family = FamilyContext::default();
+        family.caregiving_burden = 0.0;
         family.hostility = 0.4;
-        family.interaction_profile.interaction_frequency = 0.8;
-        family.interaction_profile.interaction_complexity = 0.8;
-        context.add_microsystem(family_id, Microsystem::new_family(family));
-
-        let state = IndividualState::new();
-        let result = apply_context_effects_test(
-            state.clone(),
-            &context,
-            0.6,
-            Duration::days(30),
-            LifeStage::Adult,
-            test_timestamp(),
-        );
-
-        assert!(result.needs().stress().delta() <= state.needs().stress().delta() + 0.05);
+        let mut below = ContextTarget::default();
+        add_family_load_targets(&mut below, Some(&family));
+        family.hostility = 0.8;
+        let mut above = ContextTarget::default();
+        add_family_load_targets(&mut above, Some(&family));
+        assert!(below.level(ContextDimension::Stress).abs() < f64::EPSILON);
+        assert!(above.level(ContextDimension::Stress) > 0.0);
     }
 
     #[test]
@@ -3053,7 +3135,7 @@ mod tests {
     fn birth_era_matches_current_era_epsilon_check_skips() {
         let mut context = EcologicalContext::default();
         context.macrosystem_mut().cultural_stress = 0.0;
-        context.chronosystem_mut().historical_period_mut().era_name = "Stability".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Stability;
         context.chronosystem_mut().cohort_effects_mut().birth_era = BirthEra::Stability;
 
         let state = IndividualState::new();
@@ -3121,7 +3203,7 @@ mod tests {
     fn cohort_affinity_epsilon_check_when_eras_mismatch() {
         let mut context = EcologicalContext::default();
         context.macrosystem_mut().cultural_stress = 0.6;
-        context.chronosystem_mut().historical_period_mut().era_name = "Crisis".to_string();
+        context.chronosystem_mut().historical_period_mut().era = BirthEra::Crisis;
         context.chronosystem_mut().cohort_effects_mut().birth_era = BirthEra::Stability;
 
         let state = IndividualState::new();
@@ -3177,7 +3259,8 @@ mod tests {
         );
 
         // Should complete without error, even though no work/family microsystems exist
-        assert!(result.mood().valence().delta() >= -1.0 && result.mood().valence().delta() <= 1.0);
+        assert!(result.mood().valence().delta() >= -1.0);
+        assert!(result.mood().valence().delta() <= 1.0);
     }
 
     #[test]
@@ -3261,6 +3344,98 @@ mod tests {
 
         assert!(result.social_cognition().loneliness().delta() > 0.0);
         assert!(result.needs().stress().delta() > 0.0);
+    }
+
+    #[test]
+    fn target_cache_keys_on_the_year_when_a_non_normative_event_reads_it() {
+        let mut context = EcologicalContext::default();
+        context
+            .chronosystem_mut()
+            .add_non_normative_event(NonNormativeEvent::completed("crisis", 2024, 2024, 0.9));
+        let state = IndividualState::new();
+        let inputs_at = |timestamp| ContextTargetInputs {
+            context: &context,
+            declared_state: &state,
+            relationship_quality: 0.5,
+            life_stage: LifeStage::Adult,
+            age_years: 30.0,
+            timestamp,
+        };
+        let crisis_year = inputs_at(Timestamp::from_ymd_hms(2024, 3, 1, 0, 0, 0));
+        let same_year = inputs_at(Timestamp::from_ymd_hms(2024, 9, 1, 0, 0, 0));
+        let years_later = inputs_at(Timestamp::from_ymd_hms(2030, 3, 1, 0, 0, 0));
+        assert_eq!(
+            StateFreeTargetKey::of(&crisis_year),
+            StateFreeTargetKey::of(&same_year)
+        );
+        assert_ne!(
+            StateFreeTargetKey::of(&crisis_year),
+            StateFreeTargetKey::of(&years_later)
+        );
+
+        let mut cache = ContextTargetCache::default();
+        let first = cache.target_for(&crisis_year).target;
+        assert_eq!(cache.target_for(&same_year).target, first);
+        assert_ne!(cache.target_for(&years_later).target, first);
+        assert_eq!(
+            cache.target_for(&years_later).target,
+            compute_context_target(&years_later).target
+        );
+    }
+
+    #[test]
+    fn era_change_moves_cohort_traits_by_at_most_twenty_percent() {
+        let eras = [
+            BirthEra::Crisis,
+            BirthEra::Stability,
+            BirthEra::Scarcity,
+            BirthEra::Expansion,
+        ];
+        for birth_era in eras {
+            let offset_in = |current_era| {
+                let mut context = EcologicalContext::default();
+                let chronosystem = context.chronosystem_mut();
+                chronosystem.cohort_effects_mut().birth_era = birth_era;
+                chronosystem.historical_period_mut().era = current_era;
+                cohort_offset(&context)
+            };
+            let own_era = offset_in(birth_era);
+            let other_era = offset_in(BirthEra::Unknown);
+            for ((path, own), (_, other)) in own_era
+                .personality_shifts()
+                .into_iter()
+                .zip(other_era.personality_shifts())
+            {
+                let change = (own - other).abs();
+                assert!(change <= 0.2 * own.abs() + 1e-6, "{birth_era:?} {path:?}");
+                assert_eq!(change > 0.0, own != 0.0, "{birth_era:?} {path:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn target_key_holds_the_time_when_a_cultural_shift_reads_it() {
+        let mut context = EcologicalContext::default();
+        let shift_starts = Timestamp::from_ymd_hms(2024, 1, 1, 0, 0, 0);
+        context.chronosystem_mut().add_cultural_shift(
+            crate::context::CulturalShift::new(shift_starts)
+                .with_target(crate::enums::MacrosystemPath::CulturalStress, 0.9),
+        );
+        let state = IndividualState::new();
+        let key_at = |timestamp| {
+            StateFreeTargetKey::of(&ContextTargetInputs {
+                context: &context,
+                declared_state: &state,
+                relationship_quality: 0.5,
+                life_stage: LifeStage::Adult,
+                age_years: 30.0,
+                timestamp,
+            })
+            .unwrap()
+        };
+        let a_month_in = Timestamp::from_ymd_hms(2024, 2, 1, 0, 0, 0);
+        assert_eq!(key_at(a_month_in).timestamp, Some(a_month_in));
+        assert_eq!(key_at(a_month_in).year, None);
     }
 
     #[test]
@@ -3649,7 +3824,7 @@ mod tests {
         let mut state = IndividualState::new();
         let stress_before = state.needs().stress_effective();
 
-        apply_microsystem_developmental_effects(&mut state, &context, 1.0, 0.0);
+        microsystem_developmental_test(&mut state, &context, 0.0);
 
         assert!((state.needs().stress_effective() - stress_before).abs() < f32::EPSILON);
     }
@@ -3670,7 +3845,7 @@ mod tests {
             .perceived_reciprocal_caring()
             .delta();
 
-        apply_microsystem_developmental_effects(&mut state, &context, 1.0, 1.0);
+        microsystem_developmental_test(&mut state, &context, 1.0);
 
         let caring_after = state
             .social_cognition()
@@ -3681,14 +3856,13 @@ mod tests {
 
     #[test]
     fn life_stage_macrosystem_multiplier_elder_is_half() {
-        assert!((life_stage_macrosystem_multiplier(LifeStage::Elder) - 0.5).abs() < f32::EPSILON);
+        assert!((life_stage_macrosystem_multiplier(LifeStage::Elder) - 0.5).abs() < f64::EPSILON);
     }
 
     #[test]
     fn life_stage_macrosystem_multiplier_mature_adult_is_half() {
         assert!(
-            (life_stage_macrosystem_multiplier(LifeStage::MatureAdult) - 0.5).abs()
-                < f32::EPSILON
+            (life_stage_macrosystem_multiplier(LifeStage::MatureAdult) - 0.5).abs() < f64::EPSILON
         );
     }
 }

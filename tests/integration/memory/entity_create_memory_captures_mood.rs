@@ -7,6 +7,7 @@ use behaviorsim_rs::entity::EntityBuilder;
 use behaviorsim_rs::enums::Species;
 use behaviorsim_rs::memory::{MemoryLayer, MemoryTag};
 use behaviorsim_rs::types::EntityId;
+use behaviorsim_rs::types::MemoryId;
 
 /// Tests that create_memory auto-captures the entity's current mood.
 #[test]
@@ -34,6 +35,7 @@ fn entity_create_memory_captures_mood() {
     // Create a memory using explicit layer selection
     let participant = EntityId::new("friend_001").unwrap();
     entity.create_memory_in_layer(
+        MemoryId::new("created_memory_1").unwrap(),
         MemoryLayer::ShortTerm,
         "Shared a meaningful experience",
         vec![participant],

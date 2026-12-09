@@ -20,8 +20,9 @@
 //! - Sensitive periods amplify specific event categories at specific life stages
 //! - Turning points temporarily increase plasticity (major life transitions)
 
+use crate::context::EcologicalContext;
 use crate::entity::Entity;
-use crate::enums::{DevelopmentalCategory, LifeStage};
+use crate::enums::{DevelopmentalCategory, LifeStage, Species};
 use crate::event::Event;
 use crate::types::Timestamp;
 
@@ -43,6 +44,7 @@ const DAYS_PER_YEAR: f64 = 365.25;
 /// # Arguments
 ///
 /// * `entity` - The entity being affected
+/// * `context_at_event` - The person's context at the event time (turning points)
 /// * `event` - The event being processed
 /// * `event_impact` - The base impact of the event
 /// * `current_age_days` - The entity's current age in days
@@ -63,41 +65,36 @@ const DAYS_PER_YEAR: f64 = 365.25;
 #[must_use]
 pub(crate) fn apply_developmental_effects(
     entity: &Entity,
+    context_at_event: &EcologicalContext,
     event: &Event,
     event_impact: f64,
     current_age_days: u64,
     current_timestamp: Timestamp,
 ) -> f64 {
-    // Get species for life stage and time scale calculations
     let species = entity.species();
-    let time_scale = f64::from(species.time_scale());
-
-    // Convert age to human-equivalent years for plasticity calculation
-    let age_days_f64 = current_age_days as f64;
-    let age_years = (age_days_f64 / DAYS_PER_YEAR) * time_scale;
-
-    // Compute life stage at event time (not anchor time)
-    // Use raw age in years for species-aware life stage lookup
-    let raw_age_years = age_days_f64 / DAYS_PER_YEAR;
+    let raw_age_years = current_age_days as f64 / DAYS_PER_YEAR;
+    // Life stage at event time (not anchor time), from raw age for this species.
     let life_stage = LifeStage::from_age_years_for_species(species, raw_age_years);
-
-    // Compute plasticity modifier
-    let plasticity = get_plasticity_modifier(&life_stage, age_years);
-
-    // Compute turning point boost
-    let turning_point_boost = entity
-        .context()
+    let plasticity = plasticity_for_species(species, &life_stage, raw_age_years);
+    let turning_point_boost = context_at_event
         .chronosystem()
         .turning_point_plasticity_boost(current_timestamp);
+    event_impact
+        * (plasticity + turning_point_boost)
+        * life_stage_event_multiplier(&life_stage, event)
+}
 
-    // Compute sensitive period multiplier
+/// Plasticity uses human-equivalent age, so faster-aging species lose it sooner.
+fn plasticity_for_species(species: &Species, life_stage: &LifeStage, raw_age_years: f64) -> f64 {
+    let human_equivalent_age_years = raw_age_years * f64::from(species.time_scale());
+    get_plasticity_modifier(life_stage, human_equivalent_age_years)
+}
+
+/// Sensitive-period multiplier times the life stage's own event multiplier.
+fn life_stage_event_multiplier(life_stage: &LifeStage, event: &Event) -> f64 {
     let category = DevelopmentalCategory::from(&event.event_type());
-    let sensitive_multiplier = get_sensitive_period_multiplier(&life_stage, &category);
-
-    // Apply all modifiers
-    let effective_plasticity = plasticity + turning_point_boost;
-    let stage_multiplier = f64::from(life_stage.event_impact_multiplier());
-    event_impact * effective_plasticity * sensitive_multiplier * stage_multiplier
+    get_sensitive_period_multiplier(life_stage, &category)
+        * f64::from(life_stage.event_impact_multiplier())
 }
 
 /// Returns the plasticity modifier based on age.
@@ -194,6 +191,7 @@ mod tests {
     use crate::entity::EntityBuilder;
     use crate::enums::{EventType, Species};
     use crate::event::EventBuilder;
+    use crate::types::EventId;
     use crate::types::{Duration, Timestamp};
 
     fn timestamp_for_days(days: u64) -> Timestamp {
@@ -231,7 +229,8 @@ mod tests {
         let test_ages = [0.0, 5.0, 12.0, 18.0, 25.0, 40.0, 65.0, 80.0, 100.0];
         for age in test_ages {
             let plasticity = get_plasticity_modifier(&LifeStage::Adult, age);
-            assert!(plasticity >= 0.5 && plasticity <= 2.0);
+            assert!(plasticity >= 0.5);
+            assert!(plasticity <= 2.0);
         }
     }
 
@@ -368,15 +367,27 @@ mod tests {
         assert_eq!(entity.life_stage(), LifeStage::YoungAdult);
 
         // Use EndRelationshipRomantic which maps to Intimacy category
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic).build().unwrap();
-        let modified =
-            apply_developmental_effects(&entity, &event, 1.0, 730, timestamp_for_days(730));
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_1").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .build()
+        .unwrap();
+        let modified = apply_developmental_effects(
+            &entity,
+            entity.context(),
+            &event,
+            1.0,
+            730,
+            timestamp_for_days(730),
+        );
 
         // Dog at 2 years: time_scale ~6.67, human-equivalent ~13.3 years
         // Plasticity ~1.693, Intimacy category 1.3x in YoungAdult
         // Life stage multiplier 1.2x
         // Expected: 1.0 * 1.693 * 1.3 * 1.2 = ~2.64
-        assert!(modified > 2.4 && modified < 2.9);
+        assert!(modified > 2.4);
+        assert!(modified < 2.9);
     }
 
     #[test]
@@ -387,9 +398,15 @@ mod tests {
             .build()
             .unwrap();
 
-        let event = EventBuilder::new(EventType::ExperienceCombatMilitary).build().unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_combat_military_1").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .build()
+        .unwrap();
         let modified = apply_developmental_effects(
             &entity,
+            entity.context(),
             &event,
             1.0,
             25 * 365,
@@ -413,10 +430,16 @@ mod tests {
             .unwrap();
 
         // Use ExperienceBetrayalTrust which maps to Attachment category
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust).build().unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_betrayal_trust_1").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .build()
+        .unwrap();
         let base_impact = 0.5;
         let modified = apply_developmental_effects(
             &entity,
+            entity.context(),
             &event,
             base_impact,
             8 * 365,
@@ -438,11 +461,17 @@ mod tests {
             .build()
             .unwrap();
 
-        let event = EventBuilder::new(EventType::AchieveGoalMajor).build().unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_1").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .build()
+        .unwrap();
         let original_age = entity.age();
 
         let result1 = apply_developmental_effects(
             &entity,
+            entity.context(),
             &event,
             1.0,
             30 * 365,
@@ -450,6 +479,7 @@ mod tests {
         );
         let result2 = apply_developmental_effects(
             &entity,
+            entity.context(),
             &event,
             1.0,
             30 * 365,
@@ -469,9 +499,15 @@ mod tests {
             .unwrap();
 
         // Use DevelopIllnessChronic which maps to Identity category
-        let event = EventBuilder::new(EventType::DevelopIllnessChronic).build().unwrap();
+        let event = EventBuilder::new(
+            EventId::new("develop_illness_chronic_1").unwrap(),
+            EventType::DevelopIllnessChronic,
+        )
+        .build()
+        .unwrap();
         let modified = apply_developmental_effects(
             &entity,
+            entity.context(),
             &event,
             1.0,
             15 * 365,
@@ -481,7 +517,8 @@ mod tests {
         // Adolescent at 15: plasticity ~1.655, Identity category 1.8x
         // Life stage multiplier 1.5x
         // Expected: 1.0 * 1.655 * 1.8 * 1.5 = ~4.47
-        assert!(modified > 4.0 && modified < 5.0);
+        assert!(modified > 4.0);
+        assert!(modified < 5.0);
     }
 
     #[test]
@@ -492,9 +529,15 @@ mod tests {
             .build()
             .unwrap();
 
-        let event = EventBuilder::new(EventType::ExperienceAwarenessMortality).build().unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_awareness_mortality_1").unwrap(),
+            EventType::ExperienceAwarenessMortality,
+        )
+        .build()
+        .unwrap();
         let modified = apply_developmental_effects(
             &entity,
+            entity.context(),
             &event,
             1.0,
             75 * 365,
@@ -515,9 +558,15 @@ mod tests {
             .build()
             .unwrap();
 
-        let event = EventBuilder::new(EventType::AchieveGoalMajor).build().unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_2").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .build()
+        .unwrap();
         let modified = apply_developmental_effects(
             &entity,
+            entity.context(),
             &event,
             0.0,
             10 * 365,
@@ -535,9 +584,15 @@ mod tests {
             .unwrap();
 
         // Use ExperienceBetrayalTrust which maps to Attachment category
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust).build().unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_betrayal_trust_2").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .build()
+        .unwrap();
         let modified = apply_developmental_effects(
             &entity,
+            entity.context(),
             &event,
             -0.5,
             8 * 365,

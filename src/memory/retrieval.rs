@@ -237,6 +237,7 @@ fn compute_recency_score(memory_time: Duration, current_time: Duration) -> f64 {
 mod tests {
     use super::*;
     use crate::memory::EmotionalSnapshot;
+    use crate::types::MemoryId;
 
     #[test]
     fn default_half_life_is_30_days() {
@@ -278,9 +279,13 @@ mod tests {
 
     #[test]
     fn compute_retrieval_score_basic() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test")
-            .with_salience(0.8)
-            .add_tag(MemoryTag::Personal);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_1").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_salience(0.8)
+        .add_tag(MemoryTag::Personal);
 
         let query = RetrievalQuery::new(Duration::days(10));
 
@@ -293,9 +298,13 @@ mod tests {
 
     #[test]
     fn compute_retrieval_score_with_matching_tags() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test")
-            .with_salience(0.5)
-            .add_tag(MemoryTag::Personal);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_2").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_salience(0.5)
+        .add_tag(MemoryTag::Personal);
 
         let query_match =
             RetrievalQuery::new(Duration::days(10)).with_tags(vec![MemoryTag::Personal]);
@@ -312,9 +321,13 @@ mod tests {
 
     #[test]
     fn compute_retrieval_score_with_empty_tags_is_neutral() {
-        let entry = MemoryEntry::new(Duration::days(10), "Test")
-            .with_salience(0.5)
-            .add_tag(MemoryTag::Personal);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_3").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_salience(0.5)
+        .add_tag(MemoryTag::Personal);
 
         let query_empty = RetrievalQuery::new(Duration::days(10)).with_tags(vec![]);
         let query_none = RetrievalQuery::new(Duration::days(10));
@@ -328,9 +341,13 @@ mod tests {
     #[test]
     fn compute_retrieval_score_with_participant() {
         let participant = EntityId::new("person").unwrap();
-        let entry = MemoryEntry::new(Duration::days(10), "Test")
-            .with_salience(0.5)
-            .add_participant(participant.clone());
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_4").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_salience(0.5)
+        .add_participant(participant.clone());
 
         let query_match =
             RetrievalQuery::new(Duration::days(10)).with_participant(participant.clone());
@@ -348,9 +365,13 @@ mod tests {
     #[test]
     fn compute_retrieval_score_context_congruence() {
         let context = MicrosystemId::new("work").unwrap();
-        let entry = MemoryEntry::new(Duration::days(10), "Test")
-            .with_salience(0.5)
-            .with_microsystem_context(context.clone());
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_5").unwrap(),
+            Duration::days(10),
+            "Test",
+        )
+        .with_salience(0.5)
+        .with_microsystem_context(context.clone());
 
         let query_match = RetrievalQuery::new(Duration::days(10)).with_context(context.clone());
 
@@ -369,9 +390,13 @@ mod tests {
         let happy_mood = Mood::new().with_valence_base(0.8);
         let sad_mood = Mood::new().with_valence_base(-0.8);
 
-        let happy_entry = MemoryEntry::new(Duration::days(10), "Happy memory")
-            .with_salience(0.5)
-            .with_emotional_snapshot(EmotionalSnapshot::new(0.8, 0.0, 0.0));
+        let happy_entry = MemoryEntry::new(
+            MemoryId::new("memory_6").unwrap(),
+            Duration::days(10),
+            "Happy memory",
+        )
+        .with_salience(0.5)
+        .with_emotional_snapshot(EmotionalSnapshot::new(0.8, 0.0, 0.0));
 
         let query_happy = RetrievalQuery::new(Duration::days(10)).with_mood(&happy_mood);
         let query_sad = RetrievalQuery::new(Duration::days(10)).with_mood(&sad_mood);
@@ -385,9 +410,19 @@ mod tests {
 
     #[test]
     fn compute_retrieval_score_recency() {
-        let recent_entry = MemoryEntry::new(Duration::days(95), "Recent").with_salience(0.5);
+        let recent_entry = MemoryEntry::new(
+            MemoryId::new("memory_7").unwrap(),
+            Duration::days(95),
+            "Recent",
+        )
+        .with_salience(0.5);
 
-        let old_entry = MemoryEntry::new(Duration::days(10), "Old").with_salience(0.5);
+        let old_entry = MemoryEntry::new(
+            MemoryId::new("memory_8").unwrap(),
+            Duration::days(10),
+            "Old",
+        )
+        .with_salience(0.5);
 
         let query = RetrievalQuery::new(Duration::days(100));
 
@@ -402,13 +437,21 @@ mod tests {
     fn compute_retrieval_score_source_confidence() {
         use crate::memory::MemorySource;
 
-        let self_entry = MemoryEntry::new(Duration::days(10), "Self")
-            .with_salience(0.5)
-            .with_source(MemorySource::Self_);
+        let self_entry = MemoryEntry::new(
+            MemoryId::new("memory_9").unwrap(),
+            Duration::days(10),
+            "Self",
+        )
+        .with_salience(0.5)
+        .with_source(MemorySource::Self_);
 
-        let rumor_entry = MemoryEntry::new(Duration::days(10), "Rumor")
-            .with_salience(0.5)
-            .with_source(MemorySource::Rumor);
+        let rumor_entry = MemoryEntry::new(
+            MemoryId::new("memory_10").unwrap(),
+            Duration::days(10),
+            "Rumor",
+        )
+        .with_salience(0.5)
+        .with_source(MemorySource::Rumor);
 
         let query = RetrievalQuery::new(Duration::days(10));
 

@@ -20,9 +20,14 @@ help:
 test:
 	cargo nextest run --run-ignored all
 
-# Run tests with coverage (including ignored tests)
+# Run tests with coverage (including ignored tests), with branch coverage.
+# Branch coverage needs nightly. Pinned toolchain:
+#   rustc +nightly-2025-12-21 --version -> rustc 1.94.0-nightly (24139cf84 2025-12-20)
+# Install: rustup toolchain install nightly-2025-12-21 --component llvm-tools-preview
+COVERAGE_TOOLCHAIN := nightly-2025-12-21
+
 tests:
-	cargo llvm-cov nextest --run-ignored all
+	cargo +$(COVERAGE_TOOLCHAIN) llvm-cov nextest --branch --run-ignored all
 
 # Run ignored longitudinal tests
 longitudinal-tests:

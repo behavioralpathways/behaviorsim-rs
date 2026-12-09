@@ -12,9 +12,11 @@ mod birth_era;
 mod context_path;
 mod demand_characteristics;
 mod developmental_category;
+mod efficacy_domain;
 mod emotion;
 mod event_payload;
 mod event_type;
+mod interpretation_key;
 mod life_stage;
 mod personality_profile;
 mod rel_path;
@@ -33,12 +35,14 @@ pub use context_path::{
 };
 pub use demand_characteristics::{ApparentGender, ApparentRace, VisibleTrait};
 pub(crate) use developmental_category::DevelopmentalCategory;
+pub use efficacy_domain::EfficacyDomain;
 pub use emotion::Emotion;
 pub use event_payload::{
     EventPayload, HistoricalEventType, HistoricalScope, InteractionTopic, LifeDomain, LossType,
     PolicyArea, RealizationType, SupportType, TraumaType, WeaponType,
 };
 pub use event_type::EventType;
+pub use interpretation_key::InterpretationKey;
 pub use life_stage::LifeStage;
 pub use personality_profile::PersonalityProfile;
 pub use rel_path::{Direction, DirectionalPath, RelPath, SharedPath, TrustPath};

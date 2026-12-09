@@ -97,11 +97,6 @@ impl PerceivedRisk {
         self.risk.set_base(base);
     }
 
-    /// Applies decay to the risk delta over the specified duration.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        self.risk.apply_decay(elapsed);
-    }
-
     /// Resets the delta to zero.
     pub fn reset_delta(&mut self) {
         self.risk.reset_delta();
@@ -175,16 +170,6 @@ mod tests {
         let mut risk = PerceivedRisk::new();
         risk.set_base(0.7);
         assert!((risk.base() - 0.7).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn decay_over_7_days() {
-        let mut risk = PerceivedRisk::new();
-        risk.add_delta(0.4);
-
-        // After 7 days, delta should be halved
-        risk.apply_decay(Duration::days(7));
-        assert!((risk.delta() - 0.2).abs() < 0.01);
     }
 
     #[test]

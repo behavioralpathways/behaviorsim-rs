@@ -11,7 +11,7 @@
 
 use crate::enums::{BirthEra, ChronosystemPath, MacrosystemPath};
 use crate::types::{EventId, Timestamp};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Domain of a turning point in life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -52,7 +52,7 @@ pub struct CulturalShift {
     /// When the shift begins.
     pub start_timestamp: Timestamp,
     /// Target macrosystem values to interpolate toward.
-    pub target_values: HashMap<MacrosystemPath, f64>,
+    pub target_values: BTreeMap<MacrosystemPath, f64>,
 }
 
 impl CulturalShift {
@@ -61,7 +61,7 @@ impl CulturalShift {
     pub fn new(start_timestamp: Timestamp) -> Self {
         CulturalShift {
             start_timestamp,
-            target_values: HashMap::new(),
+            target_values: BTreeMap::new(),
         }
     }
 
@@ -360,8 +360,9 @@ impl NonNormativeEvent {
 /// Historical period context.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HistoricalPeriod {
-    /// Name of current era.
-    pub era_name: String,
+    /// Which kind of era this period is. A person whose birth era matches it
+    /// gets the full cohort effect weight.
+    pub era: BirthEra,
 
     /// Societal stability level (0-1).
     pub stability_level: f64,
@@ -376,7 +377,7 @@ pub struct HistoricalPeriod {
 impl Default for HistoricalPeriod {
     fn default() -> Self {
         HistoricalPeriod {
-            era_name: "Modern".to_string(),
+            era: BirthEra::Unknown,
             stability_level: 0.7,
             resource_scarcity: 0.3,
             institutional_trust: 0.5,
@@ -663,7 +664,10 @@ impl ChronosystemContext {
     ///
     /// Returns 0.0 for Unknown birth era (no cohort effects),
     /// 1.0 when the entity's birth era matches the current era,
-    /// 0.5 otherwise.
+    /// 0.8 otherwise.
+    ///
+    /// model-choice: 1.0 / 0.8 are not from theory; an era change moves the
+    /// cohort offset by at most 20% of its full size.
     #[must_use]
     pub fn cohort_effect_weight(&self, current_era: BirthEra) -> f64 {
         if self.cohort_effects.birth_era == BirthEra::Unknown {
@@ -910,7 +914,7 @@ mod tests {
     #[test]
     fn historical_period_default() {
         let hp = HistoricalPeriod::default();
-        assert_eq!(hp.era_name, "Modern");
+        assert_eq!(hp.era, BirthEra::Unknown);
         assert!((hp.stability_level - 0.7).abs() < f64::EPSILON);
         assert!((hp.resource_scarcity - 0.3).abs() < f64::EPSILON);
         assert!((hp.institutional_trust - 0.5).abs() < f64::EPSILON);
@@ -947,7 +951,8 @@ mod tests {
         let chrono = ChronosystemContext::default();
         for path in ChronosystemPath::all() {
             let value = chrono.get_value(&path);
-            assert!(value >= 0.0 && value <= 1.0);
+            assert!(value >= 0.0);
+            assert!(value <= 1.0);
         }
     }
 
@@ -1021,7 +1026,8 @@ mod tests {
         // nt2: early, base_stress = (1.67 - 1.0) * 0.1 = 0.067
         //      multiplier = 1.3 (early_transition_multiplier)
         //      total = 0.067 * 1.3 = 0.0871
-        assert!(stress > 0.08 && stress < 0.10);
+        assert!(stress > 0.08);
+        assert!(stress < 0.10);
     }
 
     #[test]
@@ -1261,11 +1267,11 @@ mod tests {
     #[test]
     fn chronosystem_historical_period_accessors() {
         let chrono = ChronosystemContext::default();
-        assert_eq!(chrono.historical_period().era_name, "Modern");
+        assert_eq!(chrono.historical_period().era, BirthEra::Unknown);
 
         let mut chrono_mut = ChronosystemContext::default();
-        chrono_mut.historical_period_mut().era_name = "Crisis".to_string();
-        assert_eq!(chrono_mut.historical_period().era_name, "Crisis");
+        chrono_mut.historical_period_mut().era = BirthEra::Crisis;
+        assert_eq!(chrono_mut.historical_period().era, BirthEra::Crisis);
     }
 
     #[test]
@@ -1299,14 +1305,13 @@ mod tests {
         );
     }
 
-
     #[test]
     fn chronosystem_creation_default() {
         // ChronosystemContext creates with birth era defaults
         let chrono = ChronosystemContext::default();
 
         // Verify historical period defaults
-        assert_eq!(chrono.historical_period().era_name, "Modern");
+        assert_eq!(chrono.historical_period().era, BirthEra::Unknown);
         assert!((chrono.historical_period().stability_level - 0.7).abs() < f64::EPSILON);
         assert!((chrono.historical_period().resource_scarcity - 0.3).abs() < f64::EPSILON);
         assert!((chrono.historical_period().institutional_trust - 0.5).abs() < f64::EPSILON);
@@ -1493,5 +1498,21 @@ mod tests {
         assert_eq!(chrono.critical_periods().len(), 2);
         assert_eq!(chrono.critical_periods()[0].domain, "attachment");
         assert_eq!(chrono.critical_periods()[1].domain, "language");
+    }
+
+    #[test]
+    fn critical_period_is_not_active_before_start_age() {
+        let period = CriticalPeriod::new("adolescence", 12.0, 18.0, 2.0);
+
+        assert!(!period.is_active(11.9));
+    }
+
+    #[test]
+    fn uncompleted_transition_is_not_early_late_or_on_time() {
+        let transition = NormativeTransition::new("marriage", 27.5, 7.5, false);
+
+        assert!(!transition.is_early());
+        assert!(!transition.is_late());
+        assert!(!transition.is_on_time());
     }
 }

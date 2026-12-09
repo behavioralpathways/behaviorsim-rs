@@ -9,14 +9,13 @@ use std::fmt;
 ///
 /// Some state dimensions cannot be reversed:
 /// - Acquired Capability (AC) has no decay and accumulates permanently
-/// - Feedback loop effects are cumulative and non-linear
 ///
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReversibilityResult {
     /// The dimension's delta can be reversed.
     Reversible,
 
-    /// The dimension's delta cannot be reversed (e.g., AC, feedback loops).
+    /// The dimension's delta cannot be reversed (e.g., AC).
     NonReversible,
 }
 
@@ -52,9 +51,6 @@ pub enum ReversibilityError {
     /// The dimension has no decay and cannot be reversed.
     NonReversibleDimension(String),
 
-    /// The delta includes feedback loop effects which cannot be reversed.
-    FeedbackLoopEffect(String),
-
     /// The reversal would produce an invalid result (e.g., NaN, infinite).
     InvalidReversal(String),
 }
@@ -64,12 +60,6 @@ impl ReversibilityError {
     #[must_use]
     pub fn non_reversible(dimension: impl Into<String>) -> Self {
         ReversibilityError::NonReversibleDimension(dimension.into())
-    }
-
-    /// Creates a feedback loop effect error.
-    #[must_use]
-    pub fn feedback_loop(description: impl Into<String>) -> Self {
-        ReversibilityError::FeedbackLoopEffect(description.into())
     }
 
     /// Creates an invalid reversal error.
@@ -84,12 +74,6 @@ impl ReversibilityError {
         matches!(self, ReversibilityError::NonReversibleDimension(_))
     }
 
-    /// Returns true if this error is due to feedback loop effects.
-    #[must_use]
-    pub const fn is_feedback_loop_effect(&self) -> bool {
-        matches!(self, ReversibilityError::FeedbackLoopEffect(_))
-    }
-
     /// Returns true if this error is due to an invalid reversal result.
     #[must_use]
     pub const fn is_invalid_reversal(&self) -> bool {
@@ -102,9 +86,6 @@ impl fmt::Display for ReversibilityError {
         match self {
             ReversibilityError::NonReversibleDimension(dim) => {
                 write!(f, "Dimension '{}' cannot be reversed (no decay)", dim)
-            }
-            ReversibilityError::FeedbackLoopEffect(desc) => {
-                write!(f, "Feedback loop effects cannot be reversed: {}", desc)
             }
             ReversibilityError::InvalidReversal(reason) => {
                 write!(f, "Invalid reversal: {}", reason)
@@ -165,17 +146,10 @@ mod tests {
     fn reversibility_error_constructors() {
         let non_rev = ReversibilityError::non_reversible("AcquiredCapability");
         assert!(non_rev.is_non_reversible_dimension());
-        assert!(!non_rev.is_feedback_loop_effect());
         assert!(!non_rev.is_invalid_reversal());
-
-        let feedback = ReversibilityError::feedback_loop("Stress spiral effects");
-        assert!(!feedback.is_non_reversible_dimension());
-        assert!(feedback.is_feedback_loop_effect());
-        assert!(!feedback.is_invalid_reversal());
 
         let invalid = ReversibilityError::invalid("Result was NaN");
         assert!(!invalid.is_non_reversible_dimension());
-        assert!(!invalid.is_feedback_loop_effect());
         assert!(invalid.is_invalid_reversal());
     }
 
@@ -185,11 +159,6 @@ mod tests {
         let display = format!("{}", non_rev);
         assert!(display.contains("AC"));
         assert!(display.contains("cannot be reversed"));
-
-        let feedback = ReversibilityError::FeedbackLoopEffect("stress".to_string());
-        let display2 = format!("{}", feedback);
-        assert!(display2.contains("Feedback loop"));
-        assert!(display2.contains("stress"));
 
         let invalid = ReversibilityError::InvalidReversal("overflow".to_string());
         let display3 = format!("{}", invalid);
@@ -231,8 +200,5 @@ mod tests {
     fn reverse_decay_returns_error_for_non_reversible() {
         let err = ReversibilityError::non_reversible("AcquiredCapability");
         assert!(err.is_non_reversible_dimension());
-
-        let err2 = ReversibilityError::feedback_loop("Depression spiral");
-        assert!(err2.is_feedback_loop_effect());
     }
 }

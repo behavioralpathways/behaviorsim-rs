@@ -1,4 +1,5 @@
-//! Birth era categories for cohort effects.
+//! Era categories for cohort effects (the era a person was born in, and the
+//! era a historical period belongs to).
 
 /// Era when an entity was born.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -14,18 +15,4 @@ pub enum BirthEra {
     /// Unknown or unspecified birth era.
     #[default]
     Unknown,
-}
-
-impl BirthEra {
-    /// Parses a birth era from a label, returning None if unknown.
-    #[must_use]
-    pub fn from_label(label: &str) -> Option<Self> {
-        match label.trim().to_lowercase().as_str() {
-            "crisis" => Some(BirthEra::Crisis),
-            "stability" => Some(BirthEra::Stability),
-            "scarcity" => Some(BirthEra::Scarcity),
-            "expansion" => Some(BirthEra::Expansion),
-            _ => None,
-        }
-    }
 }

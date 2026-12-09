@@ -8,7 +8,7 @@
 /// Alerts are generated when entity state crosses dangerous thresholds.
 /// The severity level indicates the urgency of the alert.
 ///
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
 pub enum AlertSeverity {
     /// Informational alert - noteworthy but not concerning.
     Info,

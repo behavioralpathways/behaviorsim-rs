@@ -349,6 +349,20 @@ mod tests {
     }
 
     #[test]
+    fn fully_willing_is_false_when_only_task_willingness_is_low() {
+        let low_task_only = TrustDecision::new(0.2, 0.8, 0.8, 0.9, 0.9);
+
+        assert!(!low_task_only.fully_willing(0.7));
+    }
+
+    #[test]
+    fn any_willing_is_true_when_only_task_willingness_is_high() {
+        let high_task_only = TrustDecision::new(0.9, 0.2, 0.2, 0.5, 0.5);
+
+        assert!(high_task_only.any_willing(0.5));
+    }
+
+    #[test]
     fn any_willing() {
         let low = TrustDecision::new(0.2, 0.2, 0.2, 0.3, 0.3);
         let one_high = TrustDecision::new(0.2, 0.9, 0.2, 0.5, 0.5);

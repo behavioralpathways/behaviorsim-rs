@@ -11,7 +11,7 @@ use crate::relationship::{
     TrustworthinessFactors,
 };
 use crate::state::StateValue;
-use crate::types::{Duration, EntityId, RelationshipId, Timestamp};
+use crate::types::{EntityId, RelationshipId, Timestamp};
 
 /// Error type for relationship operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -593,16 +593,6 @@ impl Relationship {
 
     // Decay
 
-    /// Applies decay to all relationship dimensions over the specified duration.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        self.shared.apply_decay(elapsed);
-        self.trustworthiness_a_to_b.apply_decay(elapsed);
-        self.trustworthiness_b_to_a.apply_decay(elapsed);
-        self.perceived_risk_a_to_b.apply_decay(elapsed);
-        self.perceived_risk_b_to_a.apply_decay(elapsed);
-        self.directional_a_to_b.apply_decay(elapsed);
-        self.directional_b_to_a.apply_decay(elapsed);
-    }
 }
 
 impl PartialEq for Relationship {
@@ -677,6 +667,39 @@ mod tests {
             rel.last_negative_antecedent(Direction::AToB),
             Some(ts_negative)
         );
+    }
+
+    #[test]
+    fn relationships_differ_when_only_last_negative_antecedent_differs() {
+        let mut with_old_betrayal = Relationship::try_between(alice(), bob()).unwrap();
+        let mut without_betrayal = Relationship::try_between(alice(), bob()).unwrap();
+
+        let betrayal = TrustAntecedent::new(
+            Timestamp::from_ymd_hms(2020, 1, 1, 0, 0, 0),
+            AntecedentType::Integrity,
+            AntecedentDirection::Negative,
+            0.5,
+            "betrayal",
+        );
+        with_old_betrayal.append_antecedent(Direction::AToB, betrayal);
+
+        for day in 0..MAX_ANTECEDENT_HISTORY {
+            let kindness = TrustAntecedent::new(
+                Timestamp::from_ymd_hms(2024, 1, 1, 0, 0, 0) + Duration::days(day as u64),
+                AntecedentType::Benevolence,
+                AntecedentDirection::Positive,
+                0.2,
+                "kindness",
+            );
+            with_old_betrayal.append_antecedent(Direction::AToB, kindness.clone());
+            without_betrayal.append_antecedent(Direction::AToB, kindness);
+        }
+
+        assert_eq!(
+            with_old_betrayal.antecedent_history(Direction::AToB),
+            without_betrayal.antecedent_history(Direction::AToB)
+        );
+        assert!(with_old_betrayal != without_betrayal);
     }
 
     #[test]
@@ -996,19 +1019,6 @@ mod tests {
 
         let integrity = rel.trustworthiness(Direction::AToB).integrity_effective();
         assert!((integrity - 0.7).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn apply_decay() {
-        let mut rel = Relationship::try_between(alice(), bob()).unwrap();
-        rel.shared_mut().add_affinity_delta(0.4);
-        rel.trustworthiness_mut(Direction::AToB)
-            .add_competence_delta(0.4);
-
-        rel.apply_decay(Duration::days(14));
-
-        // Affinity should have decayed (14-day half-life)
-        assert!((rel.shared().affinity().delta() - 0.2).abs() < 0.01);
     }
 
     #[test]

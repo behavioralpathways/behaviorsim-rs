@@ -269,18 +269,6 @@ impl DirectionalDimensions {
 
     // Decay
 
-    /// Applies decay to all directional dimensions over the specified duration.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        self.warmth.apply_decay(elapsed);
-        self.resentment.apply_decay(elapsed);
-        self.dependence.apply_decay(elapsed);
-        self.attraction.apply_decay(elapsed);
-        self.attachment.apply_decay(elapsed);
-        self.jealousy.apply_decay(elapsed);
-        self.fear.apply_decay(elapsed);
-        self.obligation.apply_decay(elapsed);
-    }
-
     /// Resets all deltas to zero.
     pub fn reset_deltas(&mut self) {
         self.warmth.reset_delta();
@@ -371,58 +359,6 @@ mod tests {
         let mut dims = DirectionalDimensions::new();
         dims.add_obligation_delta(0.3);
         assert!((dims.obligation().delta() - 0.3).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn warmth_decays_over_14_days() {
-        let mut dims = DirectionalDimensions::new();
-        dims.add_warmth_delta(0.4);
-        dims.apply_decay(Duration::days(14));
-        assert!((dims.warmth().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn fear_decays_over_7_days() {
-        let mut dims = DirectionalDimensions::new();
-        dims.add_fear_delta(0.4);
-        dims.apply_decay(Duration::days(7));
-        assert!((dims.fear().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn jealousy_decays_over_7_days() {
-        let mut dims = DirectionalDimensions::new();
-        dims.add_jealousy_delta(0.4);
-        dims.apply_decay(Duration::days(7));
-        assert!((dims.jealousy().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn attachment_decays_over_30_days() {
-        let mut dims = DirectionalDimensions::new();
-        dims.add_attachment_delta(0.4);
-        dims.apply_decay(Duration::days(30));
-        assert!((dims.attachment().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn obligation_decays_over_30_days() {
-        let mut dims = DirectionalDimensions::new();
-        dims.add_obligation_delta(0.4);
-        dims.apply_decay(Duration::days(30));
-        assert!((dims.obligation().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn fear_decays_faster_than_warmth() {
-        let mut dims = DirectionalDimensions::new();
-        dims.add_fear_delta(0.4);
-        dims.add_warmth_delta(0.4);
-
-        dims.apply_decay(Duration::days(7));
-
-        // Fear should have decayed more (half-life reached)
-        assert!(dims.fear().delta() < dims.warmth().delta());
     }
 
     #[test]

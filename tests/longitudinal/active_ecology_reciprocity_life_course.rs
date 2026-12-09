@@ -13,6 +13,7 @@ use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::{ComputedState, Simulation};
 use behaviorsim_rs::state::{DemandCharacteristics, Hexaco, PersonCharacteristics};
 use behaviorsim_rs::types::{Duration, EntityId, MicrosystemId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 const ANCHOR_AGE: u64 = 10;
 const END_AGE: u64 = 70;
@@ -120,7 +121,7 @@ fn add_event(
     severity: f64,
     microsystem_context: Option<&MicrosystemId>,
 ) {
-    let mut builder = EventBuilder::new(event_type)
+    let mut builder = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), simulation.all_events().count() + 1)).unwrap(), event_type)
         .target(target.clone())
         .severity(severity)
         .timestamp(Duration::years(age_years));

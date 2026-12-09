@@ -109,15 +109,16 @@ let anchor_time = Timestamp::from_ymd_hms(2020, 1, 1, 0, 0, 0);
 sim.add_entity(person, anchor_time);
 ```
 
-**What is an anchor?** The anchor is when the entity "enters" your simulation with their baseline state. All computation radiates from this point.
+**What is an anchor?** The anchor is a truth statement: "this is the person's state at this moment." Everything is computed outward from it, and the library never changes it. Event IDs (and memory IDs) are always supplied by you.
 
 ### 3. Add Events
 
 ```rust
 use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::enums::EventType;
+use behaviorsim_rs::types::EventId;
 
-let event = EventBuilder::new(EventType::ExperienceExclusionPeer)
+let event = EventBuilder::new(EventId::new("exclusion")?, EventType::ExperienceExclusionPeer)
     .severity(0.7)
     .target(person_id.clone())
     .build()?;
@@ -146,7 +147,7 @@ use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::enums::{EventType, HexacoPath};
 
 // Severe betrayal permanently decreases Agreeableness and increases Neuroticism
-let betrayal = EventBuilder::new(EventType::ExperienceBetrayalTrust)
+let betrayal = EventBuilder::new(EventId::new("betrayal")?, EventType::ExperienceBetrayalTrust)
     .target(person_id.clone())
     .severity(0.9)
     .with_base_shift(HexacoPath::Agreeableness, -0.25)
@@ -197,7 +198,8 @@ sim.add_event(trauma, Timestamp::from_ymd_hms(1995, 3, 15, 0, 0, 0));
 
 // Query at age 20 (same as anchor)
 let state = handle.state_at(Timestamp::from_ymd_hms(2010, 1, 1, 0, 0, 0));
-// ❌ Trauma NOT included - event is before anchor
+// The anchor already says what John is like at age 20. The 1995 event does not
+// change that snapshot; it only shapes memories and answers for other times.
 ```
 
 ### Solution 1: Anchor Earlier
@@ -307,7 +309,7 @@ let severity = if person.wealth < 10_000 {
     0.7   // Significant
 };
 
-let lottery = EventBuilder::new(EventType::AchieveGoalMajor)
+let lottery = EventBuilder::new(EventId::new("lottery")?, EventType::AchieveGoalMajor)
     .severity(severity)
     .build()?;
 ```
@@ -339,8 +341,9 @@ The library includes researched event types with impact values across 22 psychol
 ```rust
 use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::enums::EventType;
+use behaviorsim_rs::types::EventId;
 
-let event = EventBuilder::new(EventType::EndRelationshipRomantic)
+let event = EventBuilder::new(EventId::new("breakup")?, EventType::EndRelationshipRomantic)
     .severity(0.8)
     .target(person_id.clone())
     .build()?;
@@ -401,7 +404,7 @@ let spec = EventSpec {
 let event = Event::custom(spec);
 
 // Or via builder with severity and target:
-let event = EventBuilder::custom(spec)
+let event = EventBuilder::custom(EventId::new("custom_event")?, spec)
     .severity(0.7)
     .target(person_id.clone())
     .build()?;
@@ -623,7 +626,7 @@ let spec = EventSpec {
     },
     ..Default::default()
 };
-let event = EventBuilder::custom(spec).severity(0.5).build()?;
+let event = EventBuilder::custom(EventId::new("custom_event")?, spec).severity(0.5).build()?;
 ```
 
 The type determines which psychological pathways are affected, not the literal event name.

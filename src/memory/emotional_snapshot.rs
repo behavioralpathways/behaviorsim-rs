@@ -15,7 +15,7 @@ use crate::state::Mood;
 /// - Arousal: -1 (deactivated) to +1 (activated)
 /// - Dominance: -1 (powerless) to +1 (in-control)
 ///
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct EmotionalSnapshot {
     /// Valence: pleasantness of emotional experience.
     /// Range: -1 (displeasure) to +1 (pleasure)

@@ -20,7 +20,7 @@
 use crate::context::microsystem::Microsystem;
 use crate::types::MicrosystemId;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap}; // HashMap: lookup-only caches
 
 /// Default interaction frequency threshold for proximal processes.
 ///
@@ -181,7 +181,12 @@ pub fn passes_proximal_process_gate_with_reciprocity(
     complexity_threshold: f64,
     reciprocity_threshold: f64,
 ) -> Result<(), ProximalProcessGateError> {
-    passes_proximal_process_gate(frequency, complexity, frequency_threshold, complexity_threshold)?;
+    passes_proximal_process_gate(
+        frequency,
+        complexity,
+        frequency_threshold,
+        complexity_threshold,
+    )?;
 
     if reciprocity < reciprocity_threshold {
         return Err(ProximalProcessGateError::ReciprocityBelowThreshold {
@@ -248,7 +253,7 @@ impl Default for MesosystemState {
 impl MesosystemState {
     /// Computes mesosystem state from the current microsystems.
     #[must_use]
-    pub fn compute(microsystems: &HashMap<MicrosystemId, Microsystem>) -> Self {
+    pub fn compute(microsystems: &BTreeMap<MicrosystemId, Microsystem>) -> Self {
         let mut work_ids = Vec::new();
         let mut family_ids = Vec::new();
 
@@ -392,10 +397,10 @@ fn consistency_from_values(values: &[Option<f64>]) -> f64 {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MesosystemCache {
     /// Cached spillover values keyed by (from, to) pair.
-    spillover_cache: RefCell<HashMap<(MicrosystemId, MicrosystemId), f64>>,
+    spillover_cache: RefCell<HashMap<(MicrosystemId, MicrosystemId), f64>>, // lookup-only
 
     /// Cached role conflict values keyed by unordered pair (smaller, larger).
-    role_conflict_cache: RefCell<HashMap<(MicrosystemId, MicrosystemId), f64>>,
+    role_conflict_cache: RefCell<HashMap<(MicrosystemId, MicrosystemId), f64>>, // lookup-only
 
     /// Whether the cache is valid.
     valid: Cell<bool>,
@@ -406,8 +411,8 @@ impl MesosystemCache {
     #[must_use]
     pub fn new() -> Self {
         MesosystemCache {
-            spillover_cache: RefCell::new(HashMap::new()),
-            role_conflict_cache: RefCell::new(HashMap::new()),
+            spillover_cache: RefCell::new(HashMap::new()), // lookup-only
+            role_conflict_cache: RefCell::new(HashMap::new()), // lookup-only
             valid: Cell::new(false),
         }
     }
@@ -447,7 +452,7 @@ impl MesosystemCache {
         &self,
         from: &MicrosystemId,
         to: &MicrosystemId,
-        microsystems: &HashMap<MicrosystemId, Microsystem>,
+        microsystems: &BTreeMap<MicrosystemId, Microsystem>,
     ) -> f64 {
         // Check cache first
         let key = (from.clone(), to.clone());
@@ -498,7 +503,7 @@ impl MesosystemCache {
         &self,
         context_a: &MicrosystemId,
         context_b: &MicrosystemId,
-        microsystems: &HashMap<MicrosystemId, Microsystem>,
+        microsystems: &BTreeMap<MicrosystemId, Microsystem>,
     ) -> f64 {
         // Make key order-independent for symmetric lookup
         let key = if context_a.as_str() < context_b.as_str() {
@@ -565,7 +570,7 @@ impl MesosystemCache {
     /// have non-trivial interaction frequency.
     pub fn list_linkages(
         &self,
-        microsystems: &HashMap<MicrosystemId, Microsystem>,
+        microsystems: &BTreeMap<MicrosystemId, Microsystem>,
     ) -> Vec<(MicrosystemId, MicrosystemId)> {
         let ids: Vec<_> = microsystems.keys().cloned().collect();
         let mut linkages = Vec::new();
@@ -601,7 +606,7 @@ impl MesosystemCache {
     ///
     /// Consistency score in [0.0, 1.0] where 1.0 is perfectly consistent.
     #[must_use]
-    pub fn compute_consistency(microsystems: &HashMap<MicrosystemId, Microsystem>) -> f64 {
+    pub fn compute_consistency(microsystems: &BTreeMap<MicrosystemId, Microsystem>) -> f64 {
         if microsystems.len() < 2 {
             return 1.0; // Single or no microsystems = perfect consistency
         }
@@ -637,13 +642,10 @@ impl MesosystemCache {
     /// Shared membership score in [0.0, 1.0].
     #[must_use]
     pub fn compute_shared_membership_strength(
-        microsystems: &HashMap<MicrosystemId, Microsystem>,
+        microsystems: &BTreeMap<MicrosystemId, Microsystem>,
     ) -> f64 {
-        use std::collections::HashSet;
-
-        // Collect all entity IDs from all microsystems
-        let mut all_ids: HashSet<String> = HashSet::new();
-        let mut id_to_context_count: HashMap<String, usize> = HashMap::new();
+        // Every member ID across all microsystems, with how many contexts it appears in
+        let mut id_to_context_count: BTreeMap<&crate::types::EntityId, usize> = BTreeMap::new();
 
         for micro in microsystems.values() {
             let member_ids: Vec<&crate::types::EntityId> = match micro {
@@ -679,13 +681,11 @@ impl MesosystemCache {
             };
 
             for id in member_ids {
-                let id_str = id.as_str().to_string();
-                all_ids.insert(id_str.clone());
-                *id_to_context_count.entry(id_str).or_insert(0) += 1;
+                *id_to_context_count.entry(id).or_insert(0) += 1;
             }
         }
 
-        if all_ids.is_empty() {
+        if id_to_context_count.is_empty() {
             return 0.0;
         }
 
@@ -695,7 +695,7 @@ impl MesosystemCache {
             .filter(|&&count| count >= 2)
             .count();
 
-        (overlap_count as f64 / all_ids.len() as f64).clamp(0.0, 1.0)
+        (overlap_count as f64 / id_to_context_count.len() as f64).clamp(0.0, 1.0)
     }
 }
 
@@ -725,12 +725,13 @@ mod tests {
         let result = passes_proximal_process_gate_with_reciprocity(0.6, 0.6, 0.4, 0.3, 0.3, 0.6);
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(matches!(
+        assert_eq!(
             err,
-            ProximalProcessGateError::ReciprocityBelowThreshold { actual, threshold }
-                if (actual - 0.4).abs() < f64::EPSILON
-                    && (threshold - 0.6).abs() < f64::EPSILON
-        ));
+            ProximalProcessGateError::ReciprocityBelowThreshold {
+                actual: 0.4,
+                threshold: 0.6
+            }
+        );
     }
 
     #[test]
@@ -738,12 +739,13 @@ mod tests {
         let result = passes_proximal_process_gate(0.2, 0.5, 0.3, 0.3);
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(matches!(
+        assert_eq!(
             err,
-            ProximalProcessGateError::FrequencyBelowThreshold { actual, threshold }
-                if (actual - 0.2).abs() < f64::EPSILON
-                    && (threshold - 0.3).abs() < f64::EPSILON
-        ));
+            ProximalProcessGateError::FrequencyBelowThreshold {
+                actual: 0.2,
+                threshold: 0.3
+            }
+        );
     }
 
     #[test]
@@ -751,12 +753,13 @@ mod tests {
         let result = passes_proximal_process_gate(0.5, 0.2, 0.3, 0.3);
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(matches!(
+        assert_eq!(
             err,
-            ProximalProcessGateError::ComplexityBelowThreshold { actual, threshold }
-                if (actual - 0.2).abs() < f64::EPSILON
-                    && (threshold - 0.3).abs() < f64::EPSILON
-        ));
+            ProximalProcessGateError::ComplexityBelowThreshold {
+                actual: 0.2,
+                threshold: 0.3
+            }
+        );
     }
 
     #[test]
@@ -764,18 +767,15 @@ mod tests {
         let result = passes_proximal_process_gate(0.1, 0.1, 0.3, 0.3);
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(matches!(
+        assert_eq!(
             err,
             ProximalProcessGateError::BothBelowThreshold {
-                actual_frequency,
-                frequency_threshold,
-                actual_complexity,
-                complexity_threshold,
-            } if (actual_frequency - 0.1).abs() < f64::EPSILON
-                && (frequency_threshold - 0.3).abs() < f64::EPSILON
-                && (actual_complexity - 0.1).abs() < f64::EPSILON
-                && (complexity_threshold - 0.3).abs() < f64::EPSILON
-        ));
+                actual_frequency: 0.1,
+                frequency_threshold: 0.3,
+                actual_complexity: 0.1,
+                complexity_threshold: 0.3,
+            }
+        );
     }
 
     #[test]
@@ -832,7 +832,7 @@ mod tests {
     #[test]
     fn mesosystem_cache_marks_valid_after_compute() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -852,7 +852,7 @@ mod tests {
     #[test]
     fn mesosystem_work_stress_spills_to_home() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         // Create high-stress work
         let mut work = WorkContext::default();
@@ -878,7 +878,7 @@ mod tests {
     #[test]
     fn mesosystem_role_conflict_computation() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         // Create high-demand work
         let mut work = WorkContext::default();
@@ -902,9 +902,36 @@ mod tests {
     }
 
     #[test]
+    fn mesosystem_role_conflict_has_no_time_conflict_when_only_one_context_is_demanding() {
+        let cache = MesosystemCache::new();
+        let mut microsystems = BTreeMap::new();
+
+        let mut busy_work = WorkContext::default();
+        busy_work.interaction_profile.interaction_frequency = 0.9;
+        let work_id = MicrosystemId::new("work").unwrap();
+        microsystems.insert(work_id.clone(), Microsystem::new_work(busy_work));
+
+        let mut quiet_family = FamilyContext::default();
+        quiet_family.interaction_profile.interaction_frequency = 0.3;
+        let family_id = MicrosystemId::new("family").unwrap();
+        microsystems.insert(family_id.clone(), Microsystem::new_family(quiet_family));
+
+        let work = microsystems[&work_id].clone();
+        let family = microsystems[&family_id].clone();
+        let treatment_conflict = ((work.warmth() - family.warmth()).abs()
+            + (work.hostility() - family.hostility()).abs())
+            * 0.3;
+        assert!(family.stress_level() <= 0.5);
+
+        let conflict = cache.get_role_conflict(&work_id, &family_id, &microsystems);
+
+        assert!((conflict - treatment_conflict.clamp(0.0, 1.0)).abs() < 1e-9);
+    }
+
+    #[test]
     fn mesosystem_role_conflict_symmetric() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let work_id = MicrosystemId::new("work").unwrap();
         let family_id = MicrosystemId::new("family").unwrap();
@@ -927,7 +954,7 @@ mod tests {
     #[test]
     fn mesosystem_spillover_nonexistent_source() {
         let cache = MesosystemCache::new();
-        let microsystems = HashMap::new();
+        let microsystems = BTreeMap::new();
 
         let from = MicrosystemId::new("nonexistent").unwrap();
         let to = MicrosystemId::new("also_nonexistent").unwrap();
@@ -939,7 +966,7 @@ mod tests {
     #[test]
     fn mesosystem_role_conflict_nonexistent() {
         let cache = MesosystemCache::new();
-        let microsystems = HashMap::new();
+        let microsystems = BTreeMap::new();
 
         let a = MicrosystemId::new("nonexistent").unwrap();
         let b = MicrosystemId::new("also_nonexistent").unwrap();
@@ -949,9 +976,31 @@ mod tests {
     }
 
     #[test]
+    fn mesosystem_list_linkages_excludes_pair_when_only_one_context_is_active() {
+        let cache = MesosystemCache::new();
+        let mut microsystems = BTreeMap::new();
+
+        let mut active_work = WorkContext::default();
+        active_work.interaction_profile.interaction_frequency = 0.8;
+        microsystems.insert(
+            MicrosystemId::new("work").unwrap(),
+            Microsystem::new_work(active_work),
+        );
+
+        let mut dormant_family = FamilyContext::default();
+        dormant_family.interaction_profile.interaction_frequency = 0.05;
+        microsystems.insert(
+            MicrosystemId::new("family").unwrap(),
+            Microsystem::new_family(dormant_family),
+        );
+
+        assert!(cache.list_linkages(&microsystems).is_empty());
+    }
+
+    #[test]
     fn mesosystem_list_linkages() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let work_id = MicrosystemId::new("work").unwrap();
         let family_id = MicrosystemId::new("family").unwrap();
@@ -988,7 +1037,7 @@ mod tests {
     #[test]
     fn mesosystem_cache_retains_values_until_invalidated() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let work_id = MicrosystemId::new("work").unwrap();
         let family_id = MicrosystemId::new("family").unwrap();
@@ -1020,7 +1069,7 @@ mod tests {
     #[test]
     fn mesosystem_recomputes_on_microsystem_change() {
         let mut cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let work_id = MicrosystemId::new("work").unwrap();
         let family_id = MicrosystemId::new("family").unwrap();
@@ -1052,7 +1101,7 @@ mod tests {
 
     #[test]
     fn mesosystem_consistency() {
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         // Create microsystems with similar value alignment
         let mut work = WorkContext::default();
@@ -1077,7 +1126,7 @@ mod tests {
 
     #[test]
     fn mesosystem_consistency_low_variance() {
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         // Create microsystems with maximally different value alignment
         let mut work = WorkContext::default();
@@ -1102,7 +1151,7 @@ mod tests {
 
     #[test]
     fn mesosystem_consistency_single_microsystem() {
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
         microsystems.insert(
             MicrosystemId::new("work").unwrap(),
             Microsystem::new_work(WorkContext::default()),
@@ -1114,14 +1163,14 @@ mod tests {
 
     #[test]
     fn mesosystem_consistency_empty() {
-        let microsystems = HashMap::new();
+        let microsystems = BTreeMap::new();
         let consistency = MesosystemCache::compute_consistency(&microsystems);
         assert!((consistency - 1.0).abs() < f64::EPSILON);
     }
 
     #[test]
     fn mesosystem_consistency_includes_social_and_ignores_other_types() {
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.role_clarity = 0.6;
@@ -1155,14 +1204,14 @@ mod tests {
 
     #[test]
     fn mesosystem_shared_membership_empty() {
-        let microsystems = HashMap::new();
+        let microsystems = BTreeMap::new();
         let strength = MesosystemCache::compute_shared_membership_strength(&microsystems);
         assert!((strength - 0.0).abs() < f64::EPSILON);
     }
 
     #[test]
     fn mesosystem_shared_membership_no_overlap() {
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.peer_ids = vec![
@@ -1190,7 +1239,7 @@ mod tests {
 
     #[test]
     fn mesosystem_shared_membership_with_overlap() {
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let shared_id = crate::types::EntityId::new("shared_person").unwrap();
 
@@ -1214,14 +1263,15 @@ mod tests {
         let strength = MesosystemCache::compute_shared_membership_strength(&microsystems);
 
         // 1 overlap out of 3 unique people = 0.333...
-        assert!(strength > 0.3 && strength < 0.4);
+        assert!(strength > 0.3);
+        assert!(strength < 0.4);
     }
 
     // --- MesosystemState tests ---
 
     #[test]
     fn mesosystem_state_defaults_when_empty() {
-        let microsystems = HashMap::new();
+        let microsystems = BTreeMap::new();
         let state = MesosystemState::compute(&microsystems);
         assert_eq!(state, MesosystemState::default());
     }
@@ -1230,7 +1280,7 @@ mod tests {
     fn mesosystem_state_computes_cross_context_metrics() {
         use crate::types::EntityId;
 
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
         let shared_id = EntityId::new("shared_person").unwrap();
 
         let mut work = WorkContext::default();
@@ -1353,7 +1403,7 @@ mod tests {
         use crate::context::microsystem::SocialContext;
 
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1366,7 +1416,8 @@ mod tests {
         microsystems.insert(social_id.clone(), Microsystem::new_social(social));
 
         let spillover = cache.get_spillover(&work_id, &social_id, &microsystems);
-        assert!(spillover >= 0.0 && spillover <= 1.0);
+        assert!(spillover >= 0.0);
+        assert!(spillover <= 1.0);
     }
 
     #[test]
@@ -1374,7 +1425,7 @@ mod tests {
         use crate::context::microsystem::EducationContext;
 
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1387,7 +1438,8 @@ mod tests {
         microsystems.insert(edu_id.clone(), Microsystem::new_education(edu));
 
         let spillover = cache.get_spillover(&work_id, &edu_id, &microsystems);
-        assert!(spillover >= 0.0 && spillover <= 1.0);
+        assert!(spillover >= 0.0);
+        assert!(spillover <= 1.0);
     }
 
     #[test]
@@ -1395,7 +1447,7 @@ mod tests {
         use crate::context::microsystem::HealthcareContext;
 
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1408,7 +1460,8 @@ mod tests {
         microsystems.insert(hc_id.clone(), Microsystem::new_healthcare(hc));
 
         let spillover = cache.get_spillover(&work_id, &hc_id, &microsystems);
-        assert!(spillover >= 0.0 && spillover <= 1.0);
+        assert!(spillover >= 0.0);
+        assert!(spillover <= 1.0);
     }
 
     #[test]
@@ -1416,7 +1469,7 @@ mod tests {
         use crate::context::microsystem::ReligiousContext;
 
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1429,7 +1482,8 @@ mod tests {
         microsystems.insert(rel_id.clone(), Microsystem::new_religious(rel));
 
         let spillover = cache.get_spillover(&work_id, &rel_id, &microsystems);
-        assert!(spillover >= 0.0 && spillover <= 1.0);
+        assert!(spillover >= 0.0);
+        assert!(spillover <= 1.0);
     }
 
     #[test]
@@ -1437,7 +1491,7 @@ mod tests {
         use crate::context::microsystem::NeighborhoodContext;
 
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1450,7 +1504,8 @@ mod tests {
         microsystems.insert(nb_id.clone(), Microsystem::new_neighborhood(nb));
 
         let spillover = cache.get_spillover(&work_id, &nb_id, &microsystems);
-        assert!(spillover >= 0.0 && spillover <= 1.0);
+        assert!(spillover >= 0.0);
+        assert!(spillover <= 1.0);
     }
 
     #[test]
@@ -1458,7 +1513,7 @@ mod tests {
         use crate::context::microsystem::EducationContext;
         use crate::types::EntityId;
 
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let shared_id = EntityId::new("shared_person").unwrap();
 
@@ -1486,7 +1541,7 @@ mod tests {
         use crate::context::microsystem::HealthcareContext;
         use crate::types::EntityId;
 
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let shared_id = EntityId::new("shared_person").unwrap();
 
@@ -1513,7 +1568,7 @@ mod tests {
         use crate::context::microsystem::ReligiousContext;
         use crate::types::EntityId;
 
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let shared_id = EntityId::new("shared_person").unwrap();
 
@@ -1540,7 +1595,7 @@ mod tests {
         use crate::context::microsystem::NeighborhoodContext;
         use crate::types::EntityId;
 
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let shared_id = EntityId::new("shared_person").unwrap();
 
@@ -1566,7 +1621,7 @@ mod tests {
     fn mesosystem_shared_membership_healthcare_no_provider() {
         use crate::context::microsystem::HealthcareContext;
 
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let hc = HealthcareContext::default(); // No primary_provider_id set
         microsystems.insert(
@@ -1583,7 +1638,7 @@ mod tests {
     fn mesosystem_shared_membership_religious_no_leader() {
         use crate::context::microsystem::ReligiousContext;
 
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let rel = ReligiousContext::default(); // No leader_id set
         microsystems.insert(
@@ -1600,7 +1655,7 @@ mod tests {
     fn mesosystem_shared_membership_with_supervisor() {
         use crate::types::EntityId;
 
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let shared_id = EntityId::new("supervisor_friend").unwrap();
 
@@ -1627,7 +1682,7 @@ mod tests {
     #[test]
     fn mesosystem_spillover_target_missing() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1644,7 +1699,7 @@ mod tests {
     #[test]
     fn mesosystem_role_conflict_uses_cache() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1671,7 +1726,7 @@ mod tests {
     fn mesosystem_spillover_to_work_target() {
         // Test spillover TO work (not from work) to cover the Work branch in role_boundary match
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut family = FamilyContext::default();
         family.caregiving_burden = 0.8;
@@ -1686,13 +1741,14 @@ mod tests {
 
         // Spillover from family TO work
         let spillover = cache.get_spillover(&family_id, &work_id, &microsystems);
-        assert!(spillover >= 0.0 && spillover <= 1.0);
+        assert!(spillover >= 0.0);
+        assert!(spillover <= 1.0);
     }
 
     #[test]
     fn mesosystem_role_conflict_missing_context_b() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let work = WorkContext::default();
         let work_id = MicrosystemId::new("work").unwrap();
@@ -1708,7 +1764,7 @@ mod tests {
     #[test]
     fn mesosystem_spillover_uses_cache() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1726,13 +1782,16 @@ mod tests {
         // Second call should return cached value
         let spillover2 = cache.get_spillover(&work_id, &family_id, &microsystems);
         assert!((spillover1 - spillover2).abs() < f64::EPSILON);
-        assert!(cache.spillover_cache.borrow().contains_key(&(work_id, family_id)));
+        assert!(cache
+            .spillover_cache
+            .borrow()
+            .contains_key(&(work_id, family_id)));
     }
 
     #[test]
     fn mesosystem_role_conflict_uses_cache_properly() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1755,13 +1814,12 @@ mod tests {
         assert!(cache.role_conflict_cache.borrow().len() >= 1);
     }
 
-
     #[test]
     fn mesosystem_shared_member_linkage() {
         // Shared participants create linkage between microsystems
         use crate::types::EntityId;
 
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         // Create shared member
         let shared_member = EntityId::new("shared_person").unwrap();
@@ -1800,7 +1858,7 @@ mod tests {
         assert!(membership_strength > 0.3);
 
         // Without shared member, there would be no overlap
-        let mut no_overlap_microsystems = HashMap::new();
+        let mut no_overlap_microsystems = BTreeMap::new();
         let mut work2 = WorkContext::default();
         work2.peer_ids = vec![EntityId::new("alice").unwrap()];
         work2.interaction_profile.interaction_frequency = 0.7;
@@ -1825,7 +1883,7 @@ mod tests {
     #[test]
     fn mesosystem_spillover_from_work_missing_family() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1841,7 +1899,7 @@ mod tests {
 
     #[test]
     fn mesosystem_work_family_conflict_with_non_zero_count() {
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.8;
@@ -1860,7 +1918,7 @@ mod tests {
 
     #[test]
     fn mesosystem_work_family_conflict_with_zero_count() {
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         // Only work, no family - count will be 0
         let mut work = WorkContext::default();
@@ -1876,7 +1934,7 @@ mod tests {
     #[test]
     fn mesosystem_spillover_below_threshold_returns_zero() {
         let cache = MesosystemCache::new();
-        let mut microsystems = HashMap::new();
+        let mut microsystems = BTreeMap::new();
 
         let mut work = WorkContext::default();
         work.workload_stress = 0.3; // Below 0.5 threshold

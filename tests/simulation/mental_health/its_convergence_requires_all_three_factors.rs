@@ -9,6 +9,7 @@ use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::{MentalHealth, SocialCognition};
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 /// ITS convergence requires all three factors simultaneously.
 ///
@@ -65,7 +66,7 @@ fn its_convergence_requires_all_three_factors() {
     // Stage 2: Burden feedback raises PB
     let event_age = Duration::years(30) + Duration::days(1);
     let event_time = birth_date + event_age;
-    let event = EventBuilder::new(EventType::ReceiveFeedbackBurden)
+    let event = EventBuilder::new(EventId::new("receive_feedback_burden_1").unwrap(), EventType::ReceiveFeedbackBurden)
         .target(entity_id.clone())
         .severity(0.9)
         .timestamp(event_age)

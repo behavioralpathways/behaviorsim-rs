@@ -7,7 +7,7 @@ use crate::context::EcologicalContext;
 use crate::enums::{LifeStage, PersonalityProfile, Species};
 use crate::state::{
     Disposition, Hexaco, IndividualState, MentalHealth, Mood, Needs, PersonCharacteristics,
-    SocialCognition,
+    PersonalityShiftTally, SocialCognition,
 };
 // Note: Mood::from_personality is used below to derive baseline affect from HEXACO
 use crate::types::{Duration, EntityId, Timestamp};
@@ -75,6 +75,7 @@ pub struct EntityBuilder {
     social_cognition: Option<SocialCognition>,
     disposition: Option<Disposition>,
     context: Option<EcologicalContext>,
+    personality_shift_tally: PersonalityShiftTally,
 }
 
 impl EntityBuilder {
@@ -241,6 +242,16 @@ impl EntityBuilder {
         self
     }
 
+    /// Sets the formative personality shift already taken before this
+    /// snapshot (optional). The default is 0, meaning "no prior shifts".
+    /// Later formative events
+    /// saturate against it.
+    #[must_use]
+    pub fn personality_shift_tally(mut self, tally: PersonalityShiftTally) -> Self {
+        self.personality_shift_tally = tally;
+        self
+    }
+
     /// Builds the entity.
     ///
     /// # Errors
@@ -307,8 +318,8 @@ impl EntityBuilder {
         }
 
         // Build entity with or without custom context
-        if let Some(context) = self.context {
-            Ok(Entity::new_with_context(
+        let mut entity = if let Some(context) = self.context {
+            Entity::new_with_context(
                 id,
                 species,
                 age,
@@ -316,17 +327,12 @@ impl EntityBuilder {
                 life_stage,
                 individual_state,
                 context,
-            ))
+            )
         } else {
-            Ok(Entity::new(
-                id,
-                species,
-                age,
-                birth_date,
-                life_stage,
-                individual_state,
-            ))
-        }
+            Entity::new(id, species, age, birth_date, life_stage, individual_state)
+        };
+        entity.set_personality_shift_tally(self.personality_shift_tally);
+        Ok(entity)
     }
 }
 
@@ -664,8 +670,10 @@ mod tests {
 
         // Default PC has neutral values (around 0.5)
         let pc = entity.individual_state().person_characteristics();
-        assert!(pc.resource() >= 0.3 && pc.resource() <= 0.7);
-        assert!(pc.force() >= 0.3 && pc.force() <= 0.7);
+        assert!(pc.resource() >= 0.3);
+        assert!(pc.resource() <= 0.7);
+        assert!(pc.force() >= 0.3);
+        assert!(pc.force() <= 0.7);
     }
 
     #[test]
@@ -915,5 +923,38 @@ mod tests {
         assert_eq!(entity.individual_state().mental_health(), &mh);
         assert_eq!(entity.individual_state().social_cognition(), &sc);
         assert_eq!(entity.individual_state().disposition(), &disp);
+    }
+
+    #[test]
+    fn personality_shift_tally_is_empty_by_default() {
+        let entity = EntityBuilder::new()
+            .species(Species::Human)
+            .age(crate::types::Duration::years(30))
+            .build()
+            .unwrap();
+
+        assert_eq!(
+            entity.personality_shift_tally(),
+            &PersonalityShiftTally::new()
+        );
+    }
+
+    #[test]
+    fn builder_sets_and_entity_replaces_personality_shift_tally() {
+        let mut tally = PersonalityShiftTally::new();
+        tally.record_shift(crate::enums::HexacoPath::Neuroticism, 0.4);
+        let mut entity = EntityBuilder::new()
+            .species(Species::Human)
+            .age(crate::types::Duration::years(30))
+            .personality_shift_tally(tally.clone())
+            .build()
+            .unwrap();
+        assert_eq!(entity.personality_shift_tally(), &tally);
+
+        entity.set_personality_shift_tally(PersonalityShiftTally::new());
+        assert_eq!(
+            entity.personality_shift_tally(),
+            &PersonalityShiftTally::new()
+        );
     }
 }

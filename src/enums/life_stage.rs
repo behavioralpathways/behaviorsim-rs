@@ -14,7 +14,7 @@ use crate::enums::Species;
 /// Event impact also generally decreases, reflecting reduced sensitivity
 /// to new experiences in later life.
 ///
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize)]
 pub enum LifeStage {
     /// Ages 0-12: Highest plasticity, greatest event impact.
     Child,

@@ -46,11 +46,15 @@
 //! - **Birth Date**: When an entity was born (for age calculations)
 //! - **state_at()**: The core API for computing state at any timestamp
 
+mod personality_timeline;
+pub(crate) mod segment_walk;
 #[allow(clippy::module_inception)]
 mod simulation;
 mod simulation_builder;
 mod state_query;
+mod superposition;
 
+pub(crate) use segment_walk::gate_flips;
 pub use simulation::{
     AnchoredEntity, RegressionQuality, Simulation, TimestampedEvent, TimestampedRelationship,
 };

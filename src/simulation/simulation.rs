@@ -4,6 +4,7 @@
 //! It holds entities, events, and relationships with their timestamps,
 //! enabling state queries at any point in time.
 
+use crate::context::ContextChange;
 use crate::entity::Entity;
 use crate::enums::RelationshipSchema;
 use crate::event::Event;
@@ -11,7 +12,7 @@ use crate::processor::{interpret_event, process_event_to_relationships};
 use crate::relationship::Relationship;
 use crate::simulation::state_query::EntityQueryHandle;
 use crate::types::{EntityId, RelationshipId, Timestamp};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// An entity with its anchor timestamp.
 ///
@@ -156,7 +157,7 @@ impl TimestampedRelationship {
 ///
 /// This enum indicates whether the regression was mathematically exact
 /// or an approximation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize)]
 pub enum RegressionQuality {
     /// Regression is mathematically exact.
     #[default]
@@ -179,6 +180,14 @@ impl RegressionQuality {
     }
 }
 
+/// A context change declared for one entity at one time.
+#[derive(Debug, Clone)]
+struct DatedContextChange {
+    entity_id: EntityId,
+    change: ContextChange,
+    timestamp: Timestamp,
+}
+
 /// The main simulation container.
 ///
 /// Holds entities, events, and relationships with their timestamps.
@@ -188,11 +197,13 @@ pub struct Simulation {
     /// The simulation's reference date.
     reference_date: Timestamp,
     /// Entities indexed by their ID.
-    entities: HashMap<EntityId, AnchoredEntity>,
+    entities: BTreeMap<EntityId, AnchoredEntity>,
     /// Events in the simulation.
     events: Vec<TimestampedEvent>,
     /// Relationships indexed by their ID.
-    relationships: HashMap<RelationshipId, TimestampedRelationship>,
+    relationships: BTreeMap<RelationshipId, TimestampedRelationship>,
+    /// Declared context changes, in the order they were added.
+    context_changes: Vec<DatedContextChange>,
     /// Counter for generating relationship IDs.
     relationship_counter: u64,
 }
@@ -206,9 +217,10 @@ impl Simulation {
     pub fn new(reference_date: Timestamp) -> Self {
         Simulation {
             reference_date,
-            entities: HashMap::new(),
+            entities: BTreeMap::new(),
             events: Vec::new(),
-            relationships: HashMap::new(),
+            relationships: BTreeMap::new(),
+            context_changes: Vec::new(),
             relationship_counter: 0,
         }
     }
@@ -309,8 +321,9 @@ impl Simulation {
             .event()
             .target()
             .and_then(|target| self.entities.get(target))
-            .map(|anchored| interpret_event(last_event.event(), anchored.entity()).trust_attribution)
-            .flatten();
+            .and_then(|anchored| {
+                interpret_event(last_event.event(), anchored.entity()).trust_attribution
+            });
         for relationship in self.relationships.values_mut() {
             if last_event.timestamp() < relationship.formed_timestamp() {
                 continue;
@@ -351,6 +364,38 @@ impl Simulation {
     /// Returns all events in the simulation.
     pub fn all_events(&self) -> impl Iterator<Item = &TimestampedEvent> {
         self.events.iter()
+    }
+
+    // --- Context Management ---
+
+    /// Declares that an entity's surroundings change at a time.
+    ///
+    /// The change takes effect from `timestamp` onward. A change at or before
+    /// the entity's anchor only shows in queries before the anchor; from the
+    /// anchor onward the anchor's own context is the truth.
+    pub fn add_context_change(
+        &mut self,
+        entity_id: EntityId,
+        change: ContextChange,
+        timestamp: Timestamp,
+    ) {
+        self.context_changes.push(DatedContextChange {
+            entity_id,
+            change,
+            timestamp,
+        });
+    }
+
+    /// The context changes declared for one entity, in the order they were added.
+    pub(crate) fn context_changes_for(
+        &self,
+        entity_id: &EntityId,
+    ) -> Vec<(Timestamp, &ContextChange)> {
+        self.context_changes
+            .iter()
+            .filter(|dated| &dated.entity_id == entity_id)
+            .map(|dated| (dated.timestamp, &dated.change))
+            .collect()
     }
 
     // --- Relationship Management ---
@@ -453,6 +498,7 @@ mod tests {
     use crate::event::EventBuilder;
     use crate::relationship::TrustContext;
     use crate::types::Duration;
+    use crate::types::EventId;
 
     fn create_simulation() -> Simulation {
         let reference = Timestamp::from_ymd_hms(2024, 1, 1, 0, 0, 0);
@@ -466,6 +512,29 @@ mod tests {
             .age(crate::types::Duration::years(30))
             .build()
             .unwrap()
+    }
+
+    #[test]
+    fn context_changes_for_keeps_only_that_entity_in_insertion_order() {
+        use crate::enums::{ContextPath, MacrosystemPath};
+        let mut sim = create_simulation();
+        let alice = sim.add_entity(create_human("alice"), sim.reference_date());
+        let bob = sim.add_entity(create_human("bob"), sim.reference_date());
+        let path = ContextPath::Macrosystem(MacrosystemPath::CulturalStress);
+        let later = Timestamp::from_ymd_hms(2024, 6, 1, 0, 0, 0);
+        let earlier = Timestamp::from_ymd_hms(2024, 3, 1, 0, 0, 0);
+        let set = |value| ContextChange::SetValue {
+            path: path.clone(),
+            value,
+        };
+        sim.add_context_change(alice.clone(), set(0.9), later);
+        sim.add_context_change(bob, set(0.1), later);
+        sim.add_context_change(alice.clone(), set(0.5), earlier);
+
+        let alice_changes = sim.context_changes_for(&alice);
+        assert_eq!(alice_changes.len(), 2);
+        assert_eq!(alice_changes[0], (later, &set(0.9)));
+        assert_eq!(alice_changes[1], (earlier, &set(0.5)));
     }
 
     #[test]
@@ -532,11 +601,14 @@ mod tests {
         let mut sim = create_simulation();
         let target = EntityId::new("person_001").unwrap();
 
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .target(target.clone())
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_1").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .target(target.clone())
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let event_time = Timestamp::from_ymd_hms(2024, 1, 15, 14, 0, 0);
         sim.add_event(event, event_time);
@@ -556,12 +628,15 @@ mod tests {
         let rel_id =
             sim.add_relationship(alice.clone(), bob.clone(), RelationshipSchema::Peer, formed);
 
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .source(alice)
-            .target(bob.clone())
-            .severity(1.0)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_1").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .source(alice)
+        .target(bob.clone())
+        .severity(1.0)
+        .build()
+        .unwrap();
 
         let event_time = formed + Duration::days(1);
         sim.add_event(event, event_time);
@@ -583,12 +658,15 @@ mod tests {
         let rel_id =
             sim.add_relationship(alice.clone(), bob.clone(), RelationshipSchema::Peer, formed);
 
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .source(alice)
-            .target(bob.clone())
-            .severity(1.0)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_2").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .source(alice)
+        .target(bob.clone())
+        .severity(1.0)
+        .build()
+        .unwrap();
 
         let event_time = sim.reference_date() + Duration::days(1);
         sim.add_event(event, event_time);
@@ -651,30 +729,71 @@ mod tests {
     }
 
     #[test]
+    fn add_relationship_falls_back_to_schema_allowed_by_both_when_only_first_entity_allows_requested(
+    ) {
+        let mut sim = create_simulation();
+        let anchor = sim.reference_date();
+
+        let mut alice = create_human("alice");
+        alice
+            .context_mut()
+            .macrosystem_mut()
+            .cultural_orientation
+            .power_distance = 0.1;
+        let mut bob = create_human("bob");
+        bob.context_mut()
+            .macrosystem_mut()
+            .cultural_orientation
+            .power_distance = 0.9;
+
+        let alice_id = sim.add_entity(alice, anchor);
+        let bob_id = sim.add_entity(bob, anchor);
+
+        let rel_id = sim.add_relationship(alice_id, bob_id, RelationshipSchema::Romantic, anchor);
+
+        let schema = sim
+            .get_relationship(&rel_id)
+            .unwrap()
+            .relationship()
+            .schema();
+        assert_ne!(schema, RelationshipSchema::Romantic);
+        assert_eq!(schema, RelationshipSchema::Mentor);
+    }
+
+    #[test]
     fn simulation_events_for_entity_filters_correctly() {
         let mut sim = create_simulation();
         let person1 = EntityId::new("person_001").unwrap();
         let person2 = EntityId::new("person_002").unwrap();
 
         // Event for person1
-        let event1 = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .target(person1.clone())
-            .build()
-            .unwrap();
+        let event1 = EventBuilder::new(
+            EventId::new("end_relationship_romantic_2").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .target(person1.clone())
+        .build()
+        .unwrap();
         sim.add_event(event1, Timestamp::from_ymd_hms(2024, 1, 10, 0, 0, 0));
 
         // Event for person2
-        let event2 = EventBuilder::new(EventType::AchieveGoalMajor)
-            .target(person2.clone())
-            .build()
-            .unwrap();
+        let event2 = EventBuilder::new(
+            EventId::new("achieve_goal_major_3").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .target(person2.clone())
+        .build()
+        .unwrap();
         sim.add_event(event2, Timestamp::from_ymd_hms(2024, 1, 11, 0, 0, 0));
 
         // Event for person1
-        let event3 = EventBuilder::new(EventType::AchieveGoalMajor)
-            .target(person1.clone())
-            .build()
-            .unwrap();
+        let event3 = EventBuilder::new(
+            EventId::new("achieve_goal_major_4").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .target(person1.clone())
+        .build()
+        .unwrap();
         sim.add_event(event3, Timestamp::from_ymd_hms(2024, 1, 12, 0, 0, 0));
 
         let person1_events = sim.events_for(&person1);
@@ -691,10 +810,13 @@ mod tests {
 
         // Add events at different times
         for day in [5, 10, 15, 20, 25] {
-            let event = EventBuilder::new(EventType::AchieveGoalMajor)
-                .target(target.clone())
-                .build()
-                .unwrap();
+            let event = EventBuilder::new(
+                EventId::new(format!("achieve_goal_major_day_{day}")).unwrap(),
+                EventType::AchieveGoalMajor,
+            )
+            .target(target.clone())
+            .build()
+            .unwrap();
             sim.add_event(event, Timestamp::from_ymd_hms(2024, 1, day, 12, 0, 0));
         }
 
@@ -761,10 +883,13 @@ mod tests {
 
     #[test]
     fn timestamped_event_accessors() {
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .severity(0.5)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_6").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .severity(0.5)
+        .build()
+        .unwrap();
         let ts = Timestamp::from_ymd_hms(2024, 1, 15, 14, 30, 0);
 
         let te = TimestampedEvent::new(event.clone(), ts);
@@ -878,11 +1003,14 @@ mod tests {
         let mut sim = create_simulation();
         let target = EntityId::new("person").unwrap();
 
-        for _ in 0..5 {
-            let event = EventBuilder::new(EventType::AchieveGoalMajor)
-                .target(target.clone())
-                .build()
-                .unwrap();
+        for event_number in 0..5 {
+            let event = EventBuilder::new(
+                EventId::new(format!("achieve_goal_major_{event_number}")).unwrap(),
+                EventType::AchieveGoalMajor,
+            )
+            .target(target.clone())
+            .build()
+            .unwrap();
             sim.add_event(event, sim.reference_date());
         }
 
@@ -944,7 +1072,12 @@ mod tests {
 
     #[test]
     fn timestamped_event_debug() {
-        let event = EventBuilder::new(EventType::AchieveGoalMajor).build().unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_8").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .build()
+        .unwrap();
         let ts = Timestamp::from_ymd_hms(2024, 1, 1, 0, 0, 0);
         let te = TimestampedEvent::new(event, ts);
 
@@ -954,7 +1087,12 @@ mod tests {
 
     #[test]
     fn timestamped_event_clone() {
-        let event = EventBuilder::new(EventType::AchieveGoalMajor).build().unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_9").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .build()
+        .unwrap();
         let ts = Timestamp::from_ymd_hms(2024, 1, 1, 0, 0, 0);
         let te = TimestampedEvent::new(event, ts);
         let cloned = te.clone();

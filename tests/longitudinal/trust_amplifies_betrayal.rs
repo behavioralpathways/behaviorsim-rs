@@ -27,6 +27,7 @@ use behaviorsim_rs::enums::{EventType, RelationshipSchema, Species};
 use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 const ANCHOR_AGE: u64 = 35;
 
@@ -98,7 +99,7 @@ fn trust_amplifies_betrayal() {
 
     for (_, days_before, event_type, severity) in trust_building_events {
         let event_time = betrayal_time - Duration::days(days_before);
-        let event = EventBuilder::new(event_type)
+        let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sarah_sim.all_events().count() + 1)).unwrap(), event_type)
             .source(rachel_id.clone())
             .target(sarah_id.clone())
             .severity(severity)
@@ -106,7 +107,7 @@ fn trust_amplifies_betrayal() {
             .unwrap();
         sarah_sim.add_event(event, event_time);
     }
-    let sarah_betrayal = EventBuilder::new(EventType::ExperienceBetrayalTrust)
+    let sarah_betrayal = EventBuilder::new(EventId::new("experience_betrayal_trust_1").unwrap(), EventType::ExperienceBetrayalTrust)
         .source(rachel_id.clone())
         .target(sarah_id.clone())
         .severity(0.9)
@@ -123,7 +124,7 @@ fn trust_amplifies_betrayal() {
     // spread it around. No prior trust was established.
 
     // Same betrayal event - but Lisa is a stranger (no relationship tracked)
-    let emma_betrayal = EventBuilder::new(EventType::ExperienceBetrayalTrust)
+    let emma_betrayal = EventBuilder::new(EventId::new("experience_betrayal_trust_2").unwrap(), EventType::ExperienceBetrayalTrust)
         .source(lisa_id.clone())
         .target(emma_id.clone())
         .severity(0.9)

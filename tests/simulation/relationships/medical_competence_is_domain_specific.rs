@@ -44,7 +44,7 @@ fn medical_competence_is_domain_specific() {
     // ========================================================================
 
     let surgery_time = reference + Duration::days(30);
-    let surgery = EventBuilder::new(EventType::AchieveGoalMajor)
+    let surgery = EventBuilder::new(EventId::new("achieve_goal_major_1").unwrap(), EventType::AchieveGoalMajor)
         .source(doctor_id.clone())
         .target(patient_id.clone())
         .severity(0.8)

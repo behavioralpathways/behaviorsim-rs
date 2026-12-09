@@ -79,6 +79,7 @@ sim.add_entity(entity_with_state, timestamp: "2004-01-01")  // born this date
 sim.add_event(trauma_event, timestamp: "2008-01-01")  // age 4
 sim.add_event(achievement_event, timestamp: "2013-01-01")  // age 9
 sim.add_relationship(A, B, type: Friendship, timestamp: "2020-01-01")
+sim.add_context_change(id, change: EnterMicrosystem(hospital), timestamp: "2018-01-01")
 
 // 4. Query state at ANY timestamp (system computes on-demand)
 state_future = sim.entity(id).state_at("2044-01-01")  // age 40, projected forward
@@ -93,9 +94,10 @@ diff = consumer_compare(state_future, hypothesis_state)
 
 | Rule | Description |
 |------|-------------|
-| One anchor per entity | Each entity has exactly one known state at a specific timestamp; all computation radiates from there |
+| One anchor per entity | Each entity has exactly one known state at a specific timestamp. It is a truth statement at its own time; all computation radiates from there. Before the anchor only declared inputs (events, context changes) apply |
+| Caller-supplied IDs | Event and memory IDs come from the caller, so the same inputs always give the same outputs |
 | Timestamps are absolute | Consumer provides YYYY-MM-DD HH:mm:ss timestamps |
-| System handles time conversion | Translates to species-appropriate internal units automatically |
+| System handles time conversion | Translates to species-appropriate internal units automatically (the species time scale applies to every decay) |
 | No persistence | Each query computes fresh from declared data |
 | No built-in comparison | System computes state; consumer compares to their hypotheses |
 | Deterministic | Same inputs always produce same outputs |
@@ -595,7 +597,7 @@ Each memory entry stores source (self, witness, rumor) with a confidence weight,
 
 | Capability | Description |
 |------------|-------------|
-| **apply_decay** | Decay all deltas toward baseline using real-time half-life scaled by `time_scale` |
+| **Decay** | Internal to `state_at`: every delta decays toward baseline with its own real-time half-life, scaled by the species time scale |
 | **apply_needs_growth** | Increase unmet needs over time |
 | **crystallize** | Convert sustained deltas into base value changes |
 

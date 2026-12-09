@@ -3,6 +3,7 @@
 //! Provides a fluent API for constructing simulations with
 //! entities, events, and relationships.
 
+use crate::context::ContextChange;
 use crate::entity::Entity;
 use crate::enums::RelationshipSchema;
 use crate::event::Event;
@@ -23,6 +24,8 @@ pub enum SimulationBuildError {
     RelationshipReferencesUnknownEntity(RelationshipId, EntityId),
     /// A relationship between an entity and itself was attempted.
     SelfRelationship(EntityId),
+    /// A context change names an entity that doesn't exist in the simulation.
+    ContextChangeReferencesUnknownEntity(EntityId),
 }
 
 impl fmt::Display for SimulationBuildError {
@@ -54,6 +57,13 @@ impl fmt::Display for SimulationBuildError {
                     id.as_str()
                 )
             }
+            SimulationBuildError::ContextChangeReferencesUnknownEntity(id) => {
+                write!(
+                    f,
+                    "Context change references unknown entity: {}",
+                    id.as_str()
+                )
+            }
         }
     }
 }
@@ -81,6 +91,13 @@ struct PendingRelationship {
     formed_timestamp: Timestamp,
 }
 
+/// Pending context change to be added to the simulation.
+struct PendingContextChange {
+    entity_id: EntityId,
+    change: ContextChange,
+    timestamp: Timestamp,
+}
+
 /// Counter for generating unique relationship IDs during building.
 static PENDING_REL_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -100,6 +117,7 @@ pub struct SimulationBuilder {
     entities: Vec<PendingEntity>,
     events: Vec<PendingEvent>,
     relationships: Vec<PendingRelationship>,
+    context_changes: Vec<PendingContextChange>,
 }
 
 impl SimulationBuilder {
@@ -117,6 +135,7 @@ impl SimulationBuilder {
             entities: Vec::new(),
             events: Vec::new(),
             relationships: Vec::new(),
+            context_changes: Vec::new(),
         }
     }
 
@@ -158,6 +177,39 @@ impl SimulationBuilder {
         self
     }
 
+    /// Declares that an entity's surroundings change at a time.
+    /// See [`Simulation::add_context_change`].
+    #[must_use]
+    pub fn add_context_change(
+        mut self,
+        entity_id: EntityId,
+        change: ContextChange,
+        timestamp: Timestamp,
+    ) -> Self {
+        self.context_changes.push(PendingContextChange {
+            entity_id,
+            change,
+            timestamp,
+        });
+        self
+    }
+
+    fn check_context_changes_name_known_entities(
+        &self,
+        known_entity_ids: &std::collections::HashSet<EntityId>,
+    ) -> Result<(), SimulationBuildError> {
+        match self
+            .context_changes
+            .iter()
+            .find(|pending| !known_entity_ids.contains(&pending.entity_id))
+        {
+            Some(pending) => Err(SimulationBuildError::ContextChangeReferencesUnknownEntity(
+                pending.entity_id.clone(),
+            )),
+            None => Ok(()),
+        }
+    }
+
     /// Builds the simulation.
     ///
     /// # Errors
@@ -167,11 +219,12 @@ impl SimulationBuilder {
     /// - An event references an entity that doesn't exist
     /// - A relationship references an entity that doesn't exist
     /// - A relationship between an entity and itself was attempted
+    /// - A context change references an entity that doesn't exist
     pub fn build(self) -> Result<Simulation, SimulationBuildError> {
         let mut simulation = Simulation::new(self.reference_date);
 
         // Track entity IDs for duplicate detection and reference validation
-        let mut seen_ids = std::collections::HashSet::new();
+        let mut seen_ids = std::collections::HashSet::new(); // lookup-only
 
         // Add entities
         for pending in &self.entities {
@@ -229,6 +282,8 @@ impl SimulationBuilder {
             }
         }
 
+        self.check_context_changes_name_known_entities(&seen_ids)?;
+
         // All validations passed - now add everything to the simulation
         for pending in self.entities {
             simulation.add_entity(pending.entity, pending.anchor_timestamp);
@@ -247,6 +302,10 @@ impl SimulationBuilder {
             );
         }
 
+        for pending in self.context_changes {
+            simulation.add_context_change(pending.entity_id, pending.change, pending.timestamp);
+        }
+
         Ok(simulation)
     }
 }
@@ -257,6 +316,32 @@ mod tests {
     use crate::entity::EntityBuilder;
     use crate::enums::{EventType, Species};
     use crate::event::EventBuilder;
+
+    fn offending_entity_id(err: &SimulationBuildError) -> &EntityId {
+        match err {
+            SimulationBuildError::DuplicateEntityId(id)
+            | SimulationBuildError::SelfRelationship(id)
+            | SimulationBuildError::ContextChangeReferencesUnknownEntity(id) => id,
+            SimulationBuildError::EventReferencesUnknownEntity(_, id)
+            | SimulationBuildError::RelationshipReferencesUnknownEntity(_, id) => id,
+        }
+    }
+
+    fn assert_build_error(
+        err: &SimulationBuildError,
+        expected_kind: &SimulationBuildError,
+        expected_entity: &str,
+    ) {
+        assert_eq!(
+            std::mem::discriminant(err),
+            std::mem::discriminant(expected_kind)
+        );
+        assert_eq!(offending_entity_id(err).as_str(), expected_entity);
+    }
+
+    fn any_entity_id() -> EntityId {
+        EntityId::new("any").unwrap()
+    }
 
     fn create_human(id: &str) -> Entity {
         EntityBuilder::new()
@@ -312,19 +397,24 @@ mod tests {
 
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(
-            matches!(err, SimulationBuildError::DuplicateEntityId(ref id) if id.as_str() == "alice")
+        assert_build_error(
+            &err,
+            &SimulationBuildError::DuplicateEntityId(any_entity_id()),
+            "alice",
         );
     }
 
     #[test]
     fn builder_add_event() {
         let target = EntityId::new("person_001").unwrap();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .target(target.clone())
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_1").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .target(target.clone())
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let sim = SimulationBuilder::new(reference_date())
             .add_entity(create_human("person_001"), reference_date())
@@ -340,12 +430,15 @@ mod tests {
     fn builder_event_with_valid_source_succeeds() {
         let source = EntityId::new("person_001").unwrap();
         let target = EntityId::new("person_002").unwrap();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .source(source.clone())
-            .target(target.clone())
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_2").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .source(source.clone())
+        .target(target.clone())
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let sim = SimulationBuilder::new(reference_date())
             .add_entity(create_human("person_001"), reference_date())
@@ -362,11 +455,14 @@ mod tests {
     #[test]
     fn builder_event_unknown_target_fails() {
         let target = EntityId::new("unknown").unwrap();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .target(target.clone())
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_3").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .target(target.clone())
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let result = SimulationBuilder::new(reference_date())
             .add_event(event, Timestamp::from_ymd_hms(2024, 1, 15, 0, 0, 0))
@@ -374,23 +470,29 @@ mod tests {
 
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(matches!(
-            err,
-            SimulationBuildError::EventReferencesUnknownEntity(_, ref entity_id)
-                if entity_id.as_str() == "unknown"
-        ));
+        assert_build_error(
+            &err,
+            &SimulationBuildError::EventReferencesUnknownEntity(
+                EventId::new("any").unwrap(),
+                any_entity_id(),
+            ),
+            "unknown",
+        );
     }
 
     #[test]
     fn builder_event_unknown_source_fails() {
         let source = EntityId::new("unknown_source").unwrap();
         let target = EntityId::new("person_001").unwrap();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .source(source.clone())
-            .target(target.clone())
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_4").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .source(source.clone())
+        .target(target.clone())
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let result = SimulationBuilder::new(reference_date())
             .add_entity(create_human("person_001"), reference_date())
@@ -399,11 +501,14 @@ mod tests {
 
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(matches!(
-            err,
-            SimulationBuildError::EventReferencesUnknownEntity(_, ref entity_id)
-                if entity_id.as_str() == "unknown_source"
-        ));
+        assert_build_error(
+            &err,
+            &SimulationBuildError::EventReferencesUnknownEntity(
+                EventId::new("any").unwrap(),
+                any_entity_id(),
+            ),
+            "unknown_source",
+        );
     }
 
     #[test]
@@ -444,11 +549,14 @@ mod tests {
 
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(matches!(
-            err,
-            SimulationBuildError::RelationshipReferencesUnknownEntity(_, ref entity_id)
-                if entity_id.as_str() == "alice"
-        ));
+        assert_build_error(
+            &err,
+            &SimulationBuildError::RelationshipReferencesUnknownEntity(
+                RelationshipId::new("any").unwrap(),
+                any_entity_id(),
+            ),
+            "alice",
+        );
     }
 
     #[test]
@@ -468,11 +576,14 @@ mod tests {
 
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(matches!(
-            err,
-            SimulationBuildError::RelationshipReferencesUnknownEntity(_, ref entity_id)
-                if entity_id.as_str() == "bob"
-        ));
+        assert_build_error(
+            &err,
+            &SimulationBuildError::RelationshipReferencesUnknownEntity(
+                RelationshipId::new("any").unwrap(),
+                any_entity_id(),
+            ),
+            "bob",
+        );
     }
 
     #[test]
@@ -491,11 +602,11 @@ mod tests {
 
         assert!(result.is_err());
         let err = result.unwrap_err();
-        assert!(matches!(
-            err,
-            SimulationBuildError::SelfRelationship(ref id)
-                if id.as_str() == "alice"
-        ));
+        assert_build_error(
+            &err,
+            &SimulationBuildError::SelfRelationship(any_entity_id()),
+            "alice",
+        );
     }
 
     #[test]
@@ -505,10 +616,13 @@ mod tests {
         let alice_id = EntityId::new("alice").unwrap();
         let bob_id = EntityId::new("bob").unwrap();
 
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .target(alice_id.clone())
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_1").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .target(alice_id.clone())
+        .build()
+        .unwrap();
 
         let sim = SimulationBuilder::new(reference_date())
             .add_entity(alice, reference_date())
@@ -526,6 +640,51 @@ mod tests {
         assert_eq!(sim.entity_count(), 2);
         assert_eq!(sim.relationship_count(), 1);
         assert_eq!(sim.events_for(&alice_id).len(), 1);
+    }
+
+    fn cultural_stress_change(value: f64) -> ContextChange {
+        ContextChange::SetValue {
+            path: crate::enums::ContextPath::Macrosystem(
+                crate::enums::MacrosystemPath::CulturalStress,
+            ),
+            value,
+        }
+    }
+
+    #[test]
+    fn builder_context_change_unknown_entity_fails() {
+        let result = SimulationBuilder::new(reference_date())
+            .add_entity(create_human("alice"), reference_date())
+            .add_context_change(
+                EntityId::new("ghost").unwrap(),
+                cultural_stress_change(0.9),
+                reference_date(),
+            )
+            .build();
+
+        let err = result.unwrap_err();
+        assert_build_error(
+            &err,
+            &SimulationBuildError::ContextChangeReferencesUnknownEntity(any_entity_id()),
+            "ghost",
+        );
+    }
+
+    #[test]
+    fn builder_context_change_is_visible_after_its_date() {
+        let alice_id = EntityId::new("alice").unwrap();
+        let change_date = Timestamp::from_ymd_hms(2024, 3, 1, 0, 0, 0);
+        let sim = SimulationBuilder::new(reference_date())
+            .add_entity(create_human("alice"), reference_date())
+            .add_context_change(alice_id.clone(), cultural_stress_change(0.9), change_date)
+            .build()
+            .unwrap();
+
+        let path =
+            crate::enums::ContextPath::Macrosystem(crate::enums::MacrosystemPath::CulturalStress);
+        let handle = sim.entity(&alice_id).unwrap();
+        let after = handle.context_at(change_date).get(&path).unwrap();
+        assert!((after - 0.9).abs() < 1e-12);
     }
 
     #[test]
@@ -550,9 +709,13 @@ mod tests {
         assert!(format!("{}", err3).contains("unknown"));
         assert!(format!("{}", err3).contains("test_rel"));
 
-        let err4 = SimulationBuildError::SelfRelationship(carol_id);
+        let err4 = SimulationBuildError::SelfRelationship(carol_id.clone());
         assert!(format!("{}", err4).contains("carol"));
         assert!(format!("{}", err4).contains("itself"));
+
+        let err5 = SimulationBuildError::ContextChangeReferencesUnknownEntity(carol_id);
+        assert!(format!("{}", err5).contains("carol"));
+        assert!(format!("{}", err5).contains("Context change"));
     }
 
     #[test]
@@ -574,10 +737,13 @@ mod tests {
     #[test]
     fn event_without_target_allowed() {
         // Events without targets (broadcast events) are allowed
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .severity(0.5)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_2").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .severity(0.5)
+        .build()
+        .unwrap();
 
         let sim = SimulationBuilder::new(reference_date())
             .add_event(event, Timestamp::from_ymd_hms(2024, 1, 15, 0, 0, 0))

@@ -8,7 +8,15 @@ use crate::memory::event_tags::derive_tags_from_impacts;
 use crate::memory::{EmotionalSnapshot, MemoryEntry, MemorySource};
 use crate::processor::InterpretedEvent;
 use crate::state::IndividualState;
-use crate::types::{Duration, EntityId};
+use crate::types::{Duration, EntityId, EventId, MemoryId};
+
+/// Derives the memory ID `mem_<event_id>` so the same inputs always yield
+/// the same memory IDs.
+#[must_use]
+pub(crate) fn memory_id_for_event(event_id: &EventId) -> MemoryId {
+    // Cannot fail: the prefix makes the string non-empty.
+    MemoryId::new(format!("mem_{event_id}")).unwrap()
+}
 
 /// Creates a memory entry from an interpreted event.
 ///
@@ -60,8 +68,7 @@ pub fn create_memory_from_event(
     // Generate summary from event type
     let summary = format_event_summary(event.event_type().name());
 
-    // Build the memory entry
-    let mut entry = MemoryEntry::new(age_at_event, summary)
+    let mut entry = MemoryEntry::new(memory_id_for_event(event.id()), age_at_event, summary)
         .with_event_id(event.id().clone())
         .with_tags(tags)
         .with_emotional_snapshot(emotional_snapshot)
@@ -86,10 +93,9 @@ pub fn create_memory_from_event(
 /// readable summaries like "End relationship romantic".
 fn format_event_summary(event_type_name: &str) -> String {
     let mut result = String::with_capacity(event_type_name.len() + 10);
-    let mut chars = event_type_name.chars().peekable();
     let mut first = true;
 
-    while let Some(c) = chars.next() {
+    for c in event_type_name.chars() {
         if c.is_uppercase() {
             if !first {
                 result.push(' ');
@@ -127,10 +133,13 @@ mod tests {
     #[test]
     fn memory_has_event_id() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_1").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let memory = create_memory_from_event(
@@ -144,13 +153,38 @@ mod tests {
     }
 
     #[test]
+    fn memory_id_is_derived_from_event_id() {
+        let entity = create_human();
+        let event = EventBuilder::new(
+            EventId::new("divorce_2019").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
+
+        let interpreted = interpret_event(&event, &entity);
+        let memory = create_memory_from_event(
+            &interpreted,
+            entity.individual_state(),
+            Duration::years(30),
+            None,
+        );
+
+        assert_eq!(memory.id().as_str(), "mem_divorce_2019");
+    }
+
+    #[test]
     fn memory_has_derived_tags() {
         let entity = create_human();
         // Combat event has high AC, should get Violence tag
-        let event = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .severity(0.9)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_combat_military_1").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .severity(0.9)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let memory = create_memory_from_event(
@@ -166,10 +200,13 @@ mod tests {
     #[test]
     fn memory_has_emotional_snapshot() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_2").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let memory = create_memory_from_event(
@@ -188,10 +225,13 @@ mod tests {
     #[test]
     fn memory_has_salience_from_interpreted_event() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .severity(0.9)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_combat_military_2").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .severity(0.9)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let memory = create_memory_from_event(
@@ -208,11 +248,14 @@ mod tests {
     fn memory_includes_event_source_as_participant() {
         let entity = create_human();
         let source_id = EntityId::new("perpetrator").unwrap();
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust)
-            .source(source_id.clone())
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_betrayal_trust_1").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .source(source_id.clone())
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let memory = create_memory_from_event(
@@ -229,10 +272,13 @@ mod tests {
     fn memory_includes_target_as_participant() {
         let entity = create_human();
         let target_id = EntityId::new("victim").unwrap();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_3").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let memory = create_memory_from_event(
@@ -249,11 +295,14 @@ mod tests {
     fn memory_has_microsystem_context_when_present() {
         let entity = create_human();
         let context = crate::types::MicrosystemId::new("work_001").unwrap();
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .context(context.clone())
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_1").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .context(context.clone())
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let memory = create_memory_from_event(
@@ -269,10 +318,13 @@ mod tests {
     #[test]
     fn memory_has_self_source() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_2").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let memory = create_memory_from_event(
@@ -288,19 +340,17 @@ mod tests {
     #[test]
     fn memory_timestamp_is_age_at_event() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_3").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let age = Duration::years(35);
-        let memory = create_memory_from_event(
-            &interpreted,
-            entity.individual_state(),
-            age,
-            None,
-        );
+        let memory = create_memory_from_event(&interpreted, entity.individual_state(), age, None);
 
         assert_eq!(memory.timestamp(), age);
     }
@@ -315,7 +365,10 @@ mod tests {
             format_event_summary("ExperienceCombatMilitary"),
             "Experience combat military"
         );
-        assert_eq!(format_event_summary("AchieveGoalMajor"), "Achieve goal major");
+        assert_eq!(
+            format_event_summary("AchieveGoalMajor"),
+            "Achieve goal major"
+        );
     }
 
     #[test]
@@ -332,11 +385,14 @@ mod tests {
     fn duplicate_participant_not_added_twice() {
         let entity = create_human();
         let entity_id = EntityId::new("self").unwrap();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .source(entity_id.clone())
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_4").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .source(entity_id.clone())
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let memory = create_memory_from_event(

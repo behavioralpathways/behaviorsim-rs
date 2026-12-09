@@ -10,6 +10,7 @@ use behaviorsim_rs::enums::{Emotion, EventType, LifeStage, Species};
 use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 #[test]
 #[ignore]
@@ -35,7 +36,7 @@ fn complex_life_narrative_feels_clinically_plausible() {
                           age_years: u64,
                           age_months: u64| {
         let event_time = birth_date + Duration::years(age_years) + Duration::months(age_months);
-        let event = EventBuilder::new(event_type)
+        let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
             .target(person_id.clone())
             .severity(severity)
             .timestamp(Duration::years(age_years) + Duration::months(age_months))

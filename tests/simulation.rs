@@ -7,7 +7,11 @@ mod simulation {
     mod affect;
 
     // System tests
+    mod ecology;
     mod entity;
+    mod invariants;
+    mod memory;
     mod mental_health;
+    mod relationships;
     mod time;
 }

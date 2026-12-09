@@ -9,7 +9,7 @@ use std::fmt;
 /// The memory source determines the base confidence in the memory's accuracy.
 /// First-hand experience is most reliable, while rumors are least reliable.
 ///
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize)]
 pub enum MemorySource {
     /// Entity directly experienced the event.
     /// Confidence: 1.0

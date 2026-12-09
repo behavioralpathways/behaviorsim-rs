@@ -7,7 +7,7 @@
 use crate::memory::retrieval::{compute_retrieval_score, RetrievalQuery};
 use crate::memory::{MemoryEntry, MemoryTag};
 use crate::state::Mood;
-use crate::types::{Duration, EntityId, MemoryId, MicrosystemId};
+use crate::types::{EntityId, MemoryId, MicrosystemId};
 
 /// Capacity of the immediate memory layer.
 pub const IMMEDIATE_CAPACITY: usize = 10;
@@ -138,6 +138,14 @@ impl MemoryLayers {
         }
 
         vec.push(entry);
+    }
+
+    /// Keeps only the memories `keep` accepts, in every layer.
+    pub(crate) fn retain(&mut self, keep: impl Fn(&MemoryEntry) -> bool) {
+        self.immediate.retain(&keep);
+        self.short_term.retain(&keep);
+        self.long_term.retain(&keep);
+        self.legacy.retain(&keep);
     }
 
     /// Evicts the lowest-salience entry from the given vector.
@@ -349,36 +357,6 @@ impl MemoryLayers {
         scored
     }
 
-    /// Applies salience decay to all memories across all layers except Legacy.
-    ///
-    /// Memory salience decays over time, scaled by species. This method
-    /// applies the decay formula to every memory in Immediate, Short-term,
-    /// and Long-term layers. Legacy memories are immutable and never decay.
-    ///
-    /// # Arguments
-    ///
-    /// * `duration` - The elapsed time
-    /// * `time_scale` - Species-based time scaling factor (Human: 1.0, Dog: 6.7)
-    /// * `half_life_days` - Days for salience to decay by half
-    ///
-    pub fn apply_salience_decay_all(
-        &mut self,
-        duration: Duration,
-        time_scale: f32,
-        half_life_days: f32,
-    ) {
-        for entry in &mut self.immediate {
-            entry.apply_salience_decay(duration, time_scale, half_life_days);
-        }
-        for entry in &mut self.short_term {
-            entry.apply_salience_decay(duration, time_scale, half_life_days);
-        }
-        for entry in &mut self.long_term {
-            entry.apply_salience_decay(duration, time_scale, half_life_days);
-        }
-        // Legacy memories are immutable and never decay
-    }
-
     /// Finds which layer contains a memory by ID.
     ///
     /// Searches all layers for a memory with the given ID.
@@ -514,8 +492,12 @@ mod tests {
     use crate::types::Duration;
 
     fn create_entry(days: u64, salience: f32) -> MemoryEntry {
-        MemoryEntry::new(Duration::days(days), format!("Memory at day {days}"))
-            .with_salience(salience)
+        MemoryEntry::new(
+            MemoryId::new("memory_1").unwrap(),
+            Duration::days(days),
+            format!("Memory at day {days}"),
+        )
+        .with_salience(salience)
     }
 
     #[test]
@@ -763,9 +745,13 @@ mod tests {
         let mut layers = MemoryLayers::new();
 
         // Add memory with specific emotional snapshot
-        let entry = MemoryEntry::new(Duration::days(1), "Test")
-            .with_emotional_snapshot(EmotionalSnapshot::new(0.5, 0.3, -0.2))
-            .with_salience(0.7);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_2").unwrap(),
+            Duration::days(1),
+            "Test",
+        )
+        .with_emotional_snapshot(EmotionalSnapshot::new(0.5, 0.3, -0.2))
+        .with_salience(0.7);
         layers.add(MemoryLayer::Immediate, entry);
 
         // Create matching mood
@@ -783,9 +769,13 @@ mod tests {
         let mut layers = MemoryLayers::new();
 
         // Memory at one extreme
-        let entry = MemoryEntry::new(Duration::days(1), "Test")
-            .with_emotional_snapshot(EmotionalSnapshot::new(1.0, 1.0, 1.0))
-            .with_salience(0.7);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_3").unwrap(),
+            Duration::days(1),
+            "Test",
+        )
+        .with_emotional_snapshot(EmotionalSnapshot::new(1.0, 1.0, 1.0))
+        .with_salience(0.7);
         layers.add(MemoryLayer::Immediate, entry);
 
         // Mood with only valence different (-1.0 vs 1.0 = max diff)
@@ -808,9 +798,13 @@ mod tests {
         let mut layers = MemoryLayers::new();
 
         // Memory at one extreme
-        let entry = MemoryEntry::new(Duration::days(1), "Test")
-            .with_emotional_snapshot(EmotionalSnapshot::new(1.0, 1.0, 1.0))
-            .with_salience(0.7);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_4").unwrap(),
+            Duration::days(1),
+            "Test",
+        )
+        .with_emotional_snapshot(EmotionalSnapshot::new(1.0, 1.0, 1.0))
+        .with_salience(0.7);
         layers.add(MemoryLayer::Immediate, entry);
 
         // Mood at opposite extreme
@@ -832,19 +826,23 @@ mod tests {
 
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "Low")
+            MemoryEntry::new(MemoryId::new("memory_5").unwrap(), Duration::days(1), "Low")
                 .with_emotional_snapshot(snapshot)
                 .with_salience(0.3),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(2), "High")
-                .with_emotional_snapshot(snapshot)
-                .with_salience(0.9),
+            MemoryEntry::new(
+                MemoryId::new("memory_6").unwrap(),
+                Duration::days(2),
+                "High",
+            )
+            .with_emotional_snapshot(snapshot)
+            .with_salience(0.9),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(3), "Mid")
+            MemoryEntry::new(MemoryId::new("memory_7").unwrap(), Duration::days(3), "Mid")
                 .with_emotional_snapshot(snapshot)
                 .with_salience(0.6),
         );
@@ -865,15 +863,23 @@ mod tests {
         // Add memories with different emotional states
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "Positive")
-                .with_emotional_snapshot(EmotionalSnapshot::new(1.0, 1.0, 1.0))
-                .with_salience(0.5),
+            MemoryEntry::new(
+                MemoryId::new("memory_8").unwrap(),
+                Duration::days(1),
+                "Positive",
+            )
+            .with_emotional_snapshot(EmotionalSnapshot::new(1.0, 1.0, 1.0))
+            .with_salience(0.5),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(2), "Negative")
-                .with_emotional_snapshot(EmotionalSnapshot::new(-1.0, -1.0, -1.0))
-                .with_salience(0.5),
+            MemoryEntry::new(
+                MemoryId::new("memory_9").unwrap(),
+                Duration::days(2),
+                "Negative",
+            )
+            .with_emotional_snapshot(EmotionalSnapshot::new(-1.0, -1.0, -1.0))
+            .with_salience(0.5),
         );
 
         let mood = Mood::new(); // Neutral
@@ -890,17 +896,25 @@ mod tests {
         // Add a memory with neutral emotional snapshot (would be "perfect match")
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "Perfect match")
-                .with_emotional_snapshot(EmotionalSnapshot::neutral())
-                .with_salience(0.5),
+            MemoryEntry::new(
+                MemoryId::new("memory_10").unwrap(),
+                Duration::days(1),
+                "Perfect match",
+            )
+            .with_emotional_snapshot(EmotionalSnapshot::neutral())
+            .with_salience(0.5),
         );
 
         // Add a memory with slightly different values
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(2), "Not perfect")
-                .with_emotional_snapshot(EmotionalSnapshot::new(0.1, 0.0, 0.0))
-                .with_salience(0.5),
+            MemoryEntry::new(
+                MemoryId::new("memory_11").unwrap(),
+                Duration::days(2),
+                "Not perfect",
+            )
+            .with_emotional_snapshot(EmotionalSnapshot::new(0.1, 0.0, 0.0))
+            .with_salience(0.5),
         );
 
         // min_congruence = 1.0 should return empty (perfect float match is impossible)
@@ -924,11 +938,21 @@ mod tests {
 
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "Personal").add_tag(MemoryTag::Personal),
+            MemoryEntry::new(
+                MemoryId::new("memory_12").unwrap(),
+                Duration::days(1),
+                "Personal",
+            )
+            .add_tag(MemoryTag::Personal),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(2), "Mission").add_tag(MemoryTag::Mission),
+            MemoryEntry::new(
+                MemoryId::new("memory_13").unwrap(),
+                Duration::days(2),
+                "Mission",
+            )
+            .add_tag(MemoryTag::Mission),
         );
 
         let results = layers.retrieve_by_tag(MemoryTag::Personal);
@@ -942,15 +966,23 @@ mod tests {
 
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "Personal 1")
-                .add_tag(MemoryTag::Personal)
-                .with_salience(0.5),
+            MemoryEntry::new(
+                MemoryId::new("memory_14").unwrap(),
+                Duration::days(1),
+                "Personal 1",
+            )
+            .add_tag(MemoryTag::Personal)
+            .with_salience(0.5),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(2), "Personal 2")
-                .add_tag(MemoryTag::Personal)
-                .with_salience(0.8),
+            MemoryEntry::new(
+                MemoryId::new("memory_15").unwrap(),
+                Duration::days(2),
+                "Personal 2",
+            )
+            .add_tag(MemoryTag::Personal)
+            .with_salience(0.8),
         );
 
         let results = layers.retrieve_by_tag(MemoryTag::Personal);
@@ -968,11 +1000,21 @@ mod tests {
 
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "With p1").add_participant(p1.clone()),
+            MemoryEntry::new(
+                MemoryId::new("memory_16").unwrap(),
+                Duration::days(1),
+                "With p1",
+            )
+            .add_participant(p1.clone()),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(2), "With p2").add_participant(p2),
+            MemoryEntry::new(
+                MemoryId::new("memory_17").unwrap(),
+                Duration::days(2),
+                "With p2",
+            )
+            .add_participant(p2),
         );
 
         let results = layers.retrieve_by_participant(&p1);
@@ -988,15 +1030,23 @@ mod tests {
 
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "Low salience")
-                .add_participant(p1.clone())
-                .with_salience(0.3),
+            MemoryEntry::new(
+                MemoryId::new("memory_18").unwrap(),
+                Duration::days(1),
+                "Low salience",
+            )
+            .add_participant(p1.clone())
+            .with_salience(0.3),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(2), "High salience")
-                .add_participant(p1.clone())
-                .with_salience(0.9),
+            MemoryEntry::new(
+                MemoryId::new("memory_19").unwrap(),
+                Duration::days(2),
+                "High salience",
+            )
+            .add_participant(p1.clone())
+            .with_salience(0.9),
         );
 
         let results = layers.retrieve_by_participant(&p1);
@@ -1015,11 +1065,21 @@ mod tests {
 
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "At work").with_microsystem_context(work.clone()),
+            MemoryEntry::new(
+                MemoryId::new("memory_20").unwrap(),
+                Duration::days(1),
+                "At work",
+            )
+            .with_microsystem_context(work.clone()),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(2), "At home").with_microsystem_context(home),
+            MemoryEntry::new(
+                MemoryId::new("memory_21").unwrap(),
+                Duration::days(2),
+                "At home",
+            )
+            .with_microsystem_context(home),
         );
 
         let results = layers.retrieve_by_context(&work);
@@ -1036,11 +1096,20 @@ mod tests {
 
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "At work").with_microsystem_context(work.clone()),
+            MemoryEntry::new(
+                MemoryId::new("memory_22").unwrap(),
+                Duration::days(1),
+                "At work",
+            )
+            .with_microsystem_context(work.clone()),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(2), "No context"),
+            MemoryEntry::new(
+                MemoryId::new("memory_23").unwrap(),
+                Duration::days(2),
+                "No context",
+            ),
         );
 
         let results = layers.retrieve_by_context(&school);
@@ -1055,15 +1124,23 @@ mod tests {
 
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "Low salience work")
-                .with_microsystem_context(work.clone())
-                .with_salience(0.2),
+            MemoryEntry::new(
+                MemoryId::new("memory_24").unwrap(),
+                Duration::days(1),
+                "Low salience work",
+            )
+            .with_microsystem_context(work.clone())
+            .with_salience(0.2),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(2), "High salience work")
-                .with_microsystem_context(work.clone())
-                .with_salience(0.8),
+            MemoryEntry::new(
+                MemoryId::new("memory_25").unwrap(),
+                Duration::days(2),
+                "High salience work",
+            )
+            .with_microsystem_context(work.clone())
+            .with_salience(0.8),
         );
 
         let results = layers.retrieve_by_context(&work);
@@ -1079,19 +1156,39 @@ mod tests {
 
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "Immediate").add_tag(MemoryTag::Personal),
+            MemoryEntry::new(
+                MemoryId::new("memory_26").unwrap(),
+                Duration::days(1),
+                "Immediate",
+            )
+            .add_tag(MemoryTag::Personal),
         );
         layers.add(
             MemoryLayer::ShortTerm,
-            MemoryEntry::new(Duration::days(2), "Short-term").add_tag(MemoryTag::Personal),
+            MemoryEntry::new(
+                MemoryId::new("memory_27").unwrap(),
+                Duration::days(2),
+                "Short-term",
+            )
+            .add_tag(MemoryTag::Personal),
         );
         layers.add(
             MemoryLayer::LongTerm,
-            MemoryEntry::new(Duration::days(3), "Long-term").add_tag(MemoryTag::Personal),
+            MemoryEntry::new(
+                MemoryId::new("memory_28").unwrap(),
+                Duration::days(3),
+                "Long-term",
+            )
+            .add_tag(MemoryTag::Personal),
         );
         layers.add(
             MemoryLayer::Legacy,
-            MemoryEntry::new(Duration::days(4), "Legacy").add_tag(MemoryTag::Personal),
+            MemoryEntry::new(
+                MemoryId::new("memory_29").unwrap(),
+                Duration::days(4),
+                "Legacy",
+            )
+            .add_tag(MemoryTag::Personal),
         );
 
         let results = layers.retrieve_by_tag(MemoryTag::Personal);
@@ -1136,56 +1233,6 @@ mod tests {
     }
 
     #[test]
-    fn apply_salience_decay_all_affects_non_legacy_layers() {
-        let mut layers = MemoryLayers::new();
-
-        // Add entries to all layers with same salience
-        layers.add(MemoryLayer::Immediate, create_entry(0, 0.8));
-        layers.add(MemoryLayer::ShortTerm, create_entry(0, 0.8));
-        layers.add(MemoryLayer::LongTerm, create_entry(0, 0.8));
-        layers.add(MemoryLayer::Legacy, create_entry(0, 0.8));
-
-        // Apply decay (one half-life at human scale)
-        layers.apply_salience_decay_all(Duration::days(30), 1.0, 30.0);
-
-        // Immediate, Short-term, Long-term should be at ~0.4
-        assert!((layers.immediate()[0].salience() - 0.4).abs() < 0.01);
-        assert!((layers.short_term()[0].salience() - 0.4).abs() < 0.01);
-        assert!((layers.long_term()[0].salience() - 0.4).abs() < 0.01);
-
-        // Legacy should NOT decay - still at 0.8
-        assert!((layers.legacy()[0].salience() - 0.8).abs() < 0.01);
-    }
-
-    #[test]
-    fn apply_salience_decay_all_respects_time_scale() {
-        // Human memories
-        let mut human_layers = MemoryLayers::new();
-        human_layers.add(MemoryLayer::Immediate, create_entry(0, 0.8));
-
-        // Dog memories
-        let mut dog_layers = MemoryLayers::new();
-        dog_layers.add(MemoryLayer::Immediate, create_entry(0, 0.8));
-
-        // Same real time, different time scales
-        human_layers.apply_salience_decay_all(Duration::days(30), 1.0, 30.0);
-        dog_layers.apply_salience_decay_all(Duration::days(30), 6.7, 30.0);
-
-        // Human: 1 half-life -> 0.4
-        assert!((human_layers.immediate()[0].salience() - 0.4).abs() < 0.01);
-
-        // Dog: 6.7 half-lives -> much lower
-        assert!(dog_layers.immediate()[0].salience() < 0.02);
-    }
-
-    #[test]
-    fn apply_salience_decay_all_on_empty_layers_does_nothing() {
-        let mut layers = MemoryLayers::new();
-        layers.apply_salience_decay_all(Duration::days(30), 1.0, 30.0);
-        assert!(layers.is_empty());
-    }
-
-    #[test]
     fn retrieve_scored_returns_limited_results() {
         let mut layers = MemoryLayers::new();
 
@@ -1207,15 +1254,30 @@ mod tests {
         // Add entries with different saliences
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "Low").with_salience(0.2),
+            MemoryEntry::new(
+                MemoryId::new("memory_30").unwrap(),
+                Duration::days(1),
+                "Low",
+            )
+            .with_salience(0.2),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "High").with_salience(0.9),
+            MemoryEntry::new(
+                MemoryId::new("memory_31").unwrap(),
+                Duration::days(1),
+                "High",
+            )
+            .with_salience(0.9),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "Mid").with_salience(0.5),
+            MemoryEntry::new(
+                MemoryId::new("memory_32").unwrap(),
+                Duration::days(1),
+                "Mid",
+            )
+            .with_salience(0.5),
         );
 
         let query = RetrievalQuery::new(Duration::days(1));
@@ -1237,15 +1299,23 @@ mod tests {
         // Add work memory and home memory with same salience
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "At work")
-                .with_microsystem_context(work.clone())
-                .with_salience(0.5),
+            MemoryEntry::new(
+                MemoryId::new("memory_33").unwrap(),
+                Duration::days(1),
+                "At work",
+            )
+            .with_microsystem_context(work.clone())
+            .with_salience(0.5),
         );
         layers.add(
             MemoryLayer::Immediate,
-            MemoryEntry::new(Duration::days(1), "At home")
-                .with_microsystem_context(home)
-                .with_salience(0.5),
+            MemoryEntry::new(
+                MemoryId::new("memory_34").unwrap(),
+                Duration::days(1),
+                "At home",
+            )
+            .with_microsystem_context(home)
+            .with_salience(0.5),
         );
 
         // Query from work context
@@ -1270,19 +1340,35 @@ mod tests {
     fn find_layer_returns_correct_layer() {
         let mut layers = MemoryLayers::new();
 
-        let imm_entry = MemoryEntry::new(Duration::days(1), "Immediate");
+        let imm_entry = MemoryEntry::new(
+            MemoryId::new("memory_35").unwrap(),
+            Duration::days(1),
+            "Immediate",
+        );
         let imm_id = imm_entry.id().clone();
         layers.add(MemoryLayer::Immediate, imm_entry);
 
-        let short_entry = MemoryEntry::new(Duration::days(1), "ShortTerm");
+        let short_entry = MemoryEntry::new(
+            MemoryId::new("memory_36").unwrap(),
+            Duration::days(1),
+            "ShortTerm",
+        );
         let short_id = short_entry.id().clone();
         layers.add(MemoryLayer::ShortTerm, short_entry);
 
-        let long_entry = MemoryEntry::new(Duration::days(1), "LongTerm");
+        let long_entry = MemoryEntry::new(
+            MemoryId::new("memory_37").unwrap(),
+            Duration::days(1),
+            "LongTerm",
+        );
         let long_id = long_entry.id().clone();
         layers.add(MemoryLayer::LongTerm, long_entry);
 
-        let legacy_entry = MemoryEntry::new(Duration::days(1), "Legacy");
+        let legacy_entry = MemoryEntry::new(
+            MemoryId::new("memory_38").unwrap(),
+            Duration::days(1),
+            "Legacy",
+        );
         let legacy_id = legacy_entry.id().clone();
         layers.add(MemoryLayer::Legacy, legacy_entry);
 
@@ -1303,7 +1389,12 @@ mod tests {
     fn get_by_id_returns_correct_entry() {
         let mut layers = MemoryLayers::new();
 
-        let entry = MemoryEntry::new(Duration::days(1), "Test entry").with_salience(0.7);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_39").unwrap(),
+            Duration::days(1),
+            "Test entry",
+        )
+        .with_salience(0.7);
         let id = entry.id().clone();
         layers.add(MemoryLayer::ShortTerm, entry);
 
@@ -1324,7 +1415,12 @@ mod tests {
     fn get_by_id_mut_allows_mutation() {
         let mut layers = MemoryLayers::new();
 
-        let entry = MemoryEntry::new(Duration::days(1), "Mutable").with_salience(0.5);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_40").unwrap(),
+            Duration::days(1),
+            "Mutable",
+        )
+        .with_salience(0.5);
         let id = entry.id().clone();
         layers.add(MemoryLayer::Immediate, entry);
 
@@ -1347,7 +1443,11 @@ mod tests {
     fn remove_by_id_removes_and_returns_entry() {
         let mut layers = MemoryLayers::new();
 
-        let entry = MemoryEntry::new(Duration::days(1), "To remove");
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_41").unwrap(),
+            Duration::days(1),
+            "To remove",
+        );
         let id = entry.id().clone();
         layers.add(MemoryLayer::LongTerm, entry);
         assert_eq!(layers.long_term_count(), 1);
@@ -1369,7 +1469,11 @@ mod tests {
     fn move_to_layer_moves_memory_between_layers() {
         let mut layers = MemoryLayers::new();
 
-        let entry = MemoryEntry::new(Duration::days(1), "Moving");
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_42").unwrap(),
+            Duration::days(1),
+            "Moving",
+        );
         let id = entry.id().clone();
         layers.add(MemoryLayer::Immediate, entry);
         assert_eq!(layers.immediate_count(), 1);
@@ -1399,19 +1503,35 @@ mod tests {
         let mut layers = MemoryLayers::new();
 
         // Add entries to different layers
-        let imm = MemoryEntry::new(Duration::days(1), "Imm");
+        let imm = MemoryEntry::new(
+            MemoryId::new("memory_43").unwrap(),
+            Duration::days(1),
+            "Imm",
+        );
         let imm_id = imm.id().clone();
         layers.add(MemoryLayer::Immediate, imm);
 
-        let short = MemoryEntry::new(Duration::days(2), "Short");
+        let short = MemoryEntry::new(
+            MemoryId::new("memory_44").unwrap(),
+            Duration::days(2),
+            "Short",
+        );
         let short_id = short.id().clone();
         layers.add(MemoryLayer::ShortTerm, short);
 
-        let long = MemoryEntry::new(Duration::days(3), "Long");
+        let long = MemoryEntry::new(
+            MemoryId::new("memory_45").unwrap(),
+            Duration::days(3),
+            "Long",
+        );
         let long_id = long.id().clone();
         layers.add(MemoryLayer::LongTerm, long);
 
-        let legacy = MemoryEntry::new(Duration::days(4), "Legacy");
+        let legacy = MemoryEntry::new(
+            MemoryId::new("memory_46").unwrap(),
+            Duration::days(4),
+            "Legacy",
+        );
         let legacy_id = legacy.id().clone();
         layers.add(MemoryLayer::Legacy, legacy);
 
@@ -1427,17 +1547,33 @@ mod tests {
         let mut layers = MemoryLayers::new();
 
         // Add entries to all layers
-        let imm = MemoryEntry::new(Duration::days(1), "Imm");
+        let imm = MemoryEntry::new(
+            MemoryId::new("memory_47").unwrap(),
+            Duration::days(1),
+            "Imm",
+        );
         layers.add(MemoryLayer::Immediate, imm);
 
-        let short = MemoryEntry::new(Duration::days(2), "Short");
+        let short = MemoryEntry::new(
+            MemoryId::new("memory_48").unwrap(),
+            Duration::days(2),
+            "Short",
+        );
         let short_id = short.id().clone();
         layers.add(MemoryLayer::ShortTerm, short);
 
-        let long = MemoryEntry::new(Duration::days(3), "Long");
+        let long = MemoryEntry::new(
+            MemoryId::new("memory_49").unwrap(),
+            Duration::days(3),
+            "Long",
+        );
         layers.add(MemoryLayer::LongTerm, long);
 
-        let legacy = MemoryEntry::new(Duration::days(4), "Legacy");
+        let legacy = MemoryEntry::new(
+            MemoryId::new("memory_50").unwrap(),
+            Duration::days(4),
+            "Legacy",
+        );
         layers.add(MemoryLayer::Legacy, legacy);
 
         assert_eq!(layers.total_count(), 4);
@@ -1456,7 +1592,12 @@ mod tests {
     fn get_by_id_mut_finds_entry_in_short_term() {
         let mut layers = MemoryLayers::new();
 
-        let entry = MemoryEntry::new(Duration::days(1), "ShortTerm").with_salience(0.5);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_51").unwrap(),
+            Duration::days(1),
+            "ShortTerm",
+        )
+        .with_salience(0.5);
         let id = entry.id().clone();
         layers.add(MemoryLayer::ShortTerm, entry);
 
@@ -1470,7 +1611,12 @@ mod tests {
     fn get_by_id_mut_finds_entry_in_long_term() {
         let mut layers = MemoryLayers::new();
 
-        let entry = MemoryEntry::new(Duration::days(1), "LongTerm").with_salience(0.5);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_52").unwrap(),
+            Duration::days(1),
+            "LongTerm",
+        )
+        .with_salience(0.5);
         let id = entry.id().clone();
         layers.add(MemoryLayer::LongTerm, entry);
 
@@ -1484,7 +1630,12 @@ mod tests {
     fn get_by_id_mut_finds_entry_in_legacy() {
         let mut layers = MemoryLayers::new();
 
-        let entry = MemoryEntry::new(Duration::days(1), "Legacy").with_salience(0.5);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_53").unwrap(),
+            Duration::days(1),
+            "Legacy",
+        )
+        .with_salience(0.5);
         let id = entry.id().clone();
         layers.add(MemoryLayer::Legacy, entry);
 
@@ -1498,7 +1649,11 @@ mod tests {
     fn remove_by_id_removes_from_legacy() {
         let mut layers = MemoryLayers::new();
 
-        let entry = MemoryEntry::new(Duration::days(1), "LegacyRemove");
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_54").unwrap(),
+            Duration::days(1),
+            "LegacyRemove",
+        );
         let id = entry.id().clone();
         layers.add(MemoryLayer::Legacy, entry);
         assert_eq!(layers.legacy_count(), 1);
@@ -1513,7 +1668,11 @@ mod tests {
     fn remove_by_id_removes_from_long_term() {
         let mut layers = MemoryLayers::new();
 
-        let entry = MemoryEntry::new(Duration::days(1), "LongTermRemove");
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_55").unwrap(),
+            Duration::days(1),
+            "LongTermRemove",
+        );
         let id = entry.id().clone();
         layers.add(MemoryLayer::LongTerm, entry);
         assert_eq!(layers.long_term_count(), 1);

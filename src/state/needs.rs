@@ -176,13 +176,6 @@ impl Needs {
         self.purpose.add_delta(amount);
     }
 
-    /// Applies decay to all needs based on elapsed time.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        self.fatigue.apply_decay(elapsed);
-        self.stress.apply_decay(elapsed);
-        self.purpose.apply_decay(elapsed);
-    }
-
     /// Resets all deltas to zero.
     pub fn reset_deltas(&mut self) {
         self.fatigue.reset_delta();
@@ -247,36 +240,6 @@ mod tests {
         needs.add_stress_delta(0.3);
 
         assert!((needs.stress_effective() - (original + 0.3)).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn fatigue_decays_over_time() {
-        let mut needs = Needs::new();
-        needs.add_fatigue_delta(0.8);
-
-        // After 8 hours (one half-life), delta should be halved
-        needs.apply_decay(Duration::hours(8));
-        assert!((needs.fatigue().delta() - 0.4).abs() < 0.01);
-    }
-
-    #[test]
-    fn stress_decays_over_time() {
-        let mut needs = Needs::new();
-        needs.add_stress_delta(0.6);
-
-        // After 12 hours (one half-life), delta should be halved
-        needs.apply_decay(Duration::hours(12));
-        assert!((needs.stress().delta() - 0.3).abs() < 0.01);
-    }
-
-    #[test]
-    fn purpose_decays_over_time() {
-        let mut needs = Needs::new();
-        needs.add_purpose_delta(-0.4);
-
-        // After 3 days (one half-life), delta should be halved
-        needs.apply_decay(Duration::days(3));
-        assert!((needs.purpose().delta() - (-0.2)).abs() < 0.01);
     }
 
     #[test]

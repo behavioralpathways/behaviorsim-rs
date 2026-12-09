@@ -16,7 +16,7 @@ use crate::enums::Emotion;
 use crate::state::{Hexaco, StateValue};
 use crate::types::Duration;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Mood state containing PAD (Pleasure-Arousal-Dominance) dimensions.
 ///
@@ -160,7 +160,7 @@ impl Mood {
 
     /// Returns graded emotion membership based on current effective PAD values.
     #[must_use]
-    pub fn emotion_membership(&self) -> HashMap<Emotion, f64> {
+    pub fn emotion_membership(&self) -> BTreeMap<Emotion, f64> {
         Emotion::membership_from_pad(
             self.valence_effective(),
             self.arousal_effective(),
@@ -302,15 +302,6 @@ impl Mood {
 
     // Decay
 
-    /// Applies decay to all mood dimensions over the specified duration.
-    ///
-    /// Each dimension decays according to its own half-life.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        self.valence.apply_decay(elapsed);
-        self.arousal.apply_decay(elapsed);
-        self.dominance.apply_decay(elapsed);
-    }
-
     /// Resets all deltas to zero.
     pub fn reset_deltas(&mut self) {
         self.valence.reset_delta();
@@ -350,36 +341,6 @@ mod tests {
         assert!((mood.valence_effective() - 0.0).abs() < f32::EPSILON);
         assert!((mood.arousal_effective() - 0.0).abs() < f32::EPSILON);
         assert!((mood.dominance_effective() - 0.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn valence_delta_decays_toward_zero() {
-        let mut mood = Mood::new();
-        mood.add_valence_delta(0.8);
-
-        // After one half-life (6 hours), delta should be halved
-        mood.apply_decay(Duration::hours(6));
-        assert!((mood.valence_delta() - 0.4).abs() < 0.01);
-    }
-
-    #[test]
-    fn arousal_delta_decays_toward_zero() {
-        let mut mood = Mood::new();
-        mood.add_arousal_delta(0.6);
-
-        // After one half-life (6 hours), delta should be halved
-        mood.apply_decay(Duration::hours(6));
-        assert!((mood.arousal_delta() - 0.3).abs() < 0.01);
-    }
-
-    #[test]
-    fn dominance_delta_decays_toward_zero() {
-        let mut mood = Mood::new();
-        mood.add_dominance_delta(0.4);
-
-        // After one half-life (12 hours), delta should be halved
-        mood.apply_decay(Duration::hours(12));
-        assert!((mood.dominance_delta() - 0.2).abs() < 0.01);
     }
 
     #[test]
@@ -477,21 +438,6 @@ mod tests {
         let mood = Mood::new();
         let debug = format!("{:?}", mood);
         assert!(debug.contains("Mood"));
-    }
-
-    #[test]
-    fn decay_affects_all_dimensions() {
-        let mut mood = Mood::new();
-        mood.add_valence_delta(1.0);
-        mood.add_arousal_delta(1.0);
-        mood.add_dominance_delta(1.0);
-
-        mood.apply_decay(Duration::hours(24));
-
-        // All deltas should be significantly reduced after 24 hours
-        assert!(mood.valence_delta() < 0.2);
-        assert!(mood.arousal_delta() < 0.2);
-        assert!(mood.dominance_delta() < 0.3);
     }
 
     #[test]

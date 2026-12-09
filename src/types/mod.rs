@@ -12,4 +12,5 @@ pub use alert::Alert;
 pub use duration::Duration;
 pub use ids::{EntityId, EventId, GroupId, IdError, MemoryId, MicrosystemId, RelationshipId};
 pub use relationship_slot::RelationshipSlot;
+pub(crate) use timestamp::CountedTimestamp;
 pub use timestamp::{duration_to_timestamp, timestamp_to_duration, Timestamp, TimestampParseError};

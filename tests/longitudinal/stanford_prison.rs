@@ -19,6 +19,7 @@ use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::{ComputedState, Simulation};
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
 use behaviorsim_rs::GroupId;
+use behaviorsim_rs::types::EventId;
 
 const ANCHOR_AGE: u64 = 21; // College students
 const EXPERIMENT_HOURS: u64 = 144; // 6 days (terminated early)
@@ -51,7 +52,7 @@ fn add_event_at_hour(
     severity: f64,
     hour_offset: u64,
 ) {
-    let event = EventBuilder::new(event_type)
+    let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
         .target(target.clone())
         .severity(severity)
         .timestamp(Duration::hours(hour_offset))
@@ -165,7 +166,7 @@ fn stanford_prison_experiment_rapid_moral_collapse() {
 
     // Hour 0: Role assignment + group identity (guards vs prisoners)
     for guard in &all_guards {
-        let inclusion = EventBuilder::new(EventType::ExperienceInclusionPeer)
+        let inclusion = EventBuilder::new(EventId::new(format!("experience_inclusion_peer_1_{guard}")).unwrap(), EventType::ExperienceInclusionPeer)
             .source((*guard).clone())
             .target((*guard).clone())
             .severity(0.5)
@@ -178,7 +179,7 @@ fn stanford_prison_experiment_rapid_moral_collapse() {
     }
 
     for prisoner in &all_prisoners {
-        let inclusion = EventBuilder::new(EventType::ExperienceInclusionPeer)
+        let inclusion = EventBuilder::new(EventId::new(format!("experience_inclusion_peer_2_{prisoner}")).unwrap(), EventType::ExperienceInclusionPeer)
             .source((*prisoner).clone())
             .target((*prisoner).clone())
             .severity(0.5)

@@ -3,6 +3,7 @@ use behaviorsim_rs::enums::Species;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::StateInterpreter;
 use behaviorsim_rs::types::{EntityId, Timestamp};
+use behaviorsim_rs::enums::InterpretationKey;
 
 #[test]
 fn valence_exact_thresholds() {
@@ -25,7 +26,7 @@ fn valence_exact_thresholds() {
     let interp = StateInterpreter::from_state(state.individual_state());
     assert!(interp
         .interpretations()
-        .get("valence")
+        .get(&InterpretationKey::Valence)
         .unwrap()
         .contains("moderately positive"));
 }
@@ -51,7 +52,7 @@ fn valence_just_below_threshold() {
     let interp = StateInterpreter::from_state(state.individual_state());
     assert!(interp
         .interpretations()
-        .get("valence")
+        .get(&InterpretationKey::Valence)
         .unwrap()
         .contains("moderately positive"));
 }

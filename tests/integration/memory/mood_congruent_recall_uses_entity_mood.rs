@@ -7,6 +7,7 @@ use behaviorsim_rs::entity::EntityBuilder;
 use behaviorsim_rs::enums::Species;
 use behaviorsim_rs::memory::{EmotionalSnapshot, MemoryEntry, MemoryLayer};
 use behaviorsim_rs::types::Duration;
+use behaviorsim_rs::types::MemoryId;
 
 /// Tests that mood-congruent retrieval uses the entity's current mood.
 #[test]
@@ -18,7 +19,7 @@ fn mood_congruent_recall_uses_entity_mood() {
         .unwrap();
 
     // Add a happy memory
-    let happy_memory = MemoryEntry::new(Duration::days(5), "A joyful celebration")
+    let happy_memory = MemoryEntry::new(MemoryId::new("memory_1").unwrap(), Duration::days(5), "A joyful celebration")
         .with_emotional_snapshot(EmotionalSnapshot::new(0.9, 0.7, 0.5))
         .with_salience(0.8);
     entity
@@ -26,7 +27,7 @@ fn mood_congruent_recall_uses_entity_mood() {
         .add(MemoryLayer::ShortTerm, happy_memory);
 
     // Add a sad memory
-    let sad_memory = MemoryEntry::new(Duration::days(10), "A difficult goodbye")
+    let sad_memory = MemoryEntry::new(MemoryId::new("memory_2").unwrap(), Duration::days(10), "A difficult goodbye")
         .with_emotional_snapshot(EmotionalSnapshot::new(-0.8, 0.3, -0.4))
         .with_salience(0.7);
     entity

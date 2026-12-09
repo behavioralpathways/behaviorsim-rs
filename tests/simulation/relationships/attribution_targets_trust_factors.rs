@@ -78,7 +78,7 @@ fn attribution_targets_trust_factors() {
     // ========================================================================
 
     let failure_time = reference + Duration::days(20);
-    let ability_failure = EventBuilder::new(EventType::FailGoalMajor)
+    let ability_failure = EventBuilder::new(EventId::new("fail_goal_major_1").unwrap(), EventType::FailGoalMajor)
         .source(ability_id.clone())
         .target(trustor_id.clone())
         .severity(0.7)
@@ -91,7 +91,7 @@ fn attribution_targets_trust_factors() {
         .unwrap();
     sim.add_event(ability_failure, failure_time);
 
-    let benevolence_failure = EventBuilder::new(EventType::FailGoalMajor)
+    let benevolence_failure = EventBuilder::new(EventId::new("fail_goal_major_2").unwrap(), EventType::FailGoalMajor)
         .source(benevolence_id.clone())
         .target(trustor_id.clone())
         .severity(0.7)
@@ -109,7 +109,7 @@ fn attribution_targets_trust_factors() {
     // ========================================================================
 
     let success_time = reference + Duration::days(35);
-    let competence_success = EventBuilder::new(EventType::AchieveGoalMajor)
+    let competence_success = EventBuilder::new(EventId::new("achieve_goal_major_1").unwrap(), EventType::AchieveGoalMajor)
         .source(success_id.clone())
         .target(trustor_id.clone())
         .severity(0.8)

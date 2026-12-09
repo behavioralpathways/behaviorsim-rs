@@ -10,7 +10,7 @@
 use super::chronosystem::{ChronosystemContext, CulturalShift};
 use crate::enums::{MacrosystemPath, RelationshipSchema};
 use crate::types::Timestamp;
-use std::collections::HashMap;
+use std::collections::HashMap; // lookup-only (subculture_overrides)
 
 /// Cultural orientation dimensions (Hofstede-inspired).
 #[derive(Debug, Clone, PartialEq)]
@@ -186,7 +186,7 @@ pub struct MacrosystemContext {
     pub cultural_restrictiveness: f64,
 
     /// Subculture-specific overrides keyed by group label.
-    pub subculture_overrides: HashMap<String, MacrosystemModifier>,
+    pub subculture_overrides: HashMap<String, MacrosystemModifier>, // lookup-only
 }
 
 impl Default for MacrosystemContext {
@@ -198,10 +198,13 @@ impl Default for MacrosystemContext {
             collective_trauma: 0.1,
             economic_inequality: 0.4,
             cultural_restrictiveness: 0.2,
-            subculture_overrides: HashMap::new(),
+            subculture_overrides: HashMap::new(), // lookup-only
         }
     }
 }
+
+/// Days a cultural shift takes to move the macrosystem all the way to its targets.
+pub(crate) const CULTURAL_SHIFT_RAMP_DAYS: f64 = 1825.0;
 
 impl MacrosystemContext {
     /// Creates a new MacrosystemContext with default values.
@@ -294,7 +297,7 @@ impl MacrosystemContext {
             }
 
             let elapsed_days = (timestamp - shift.start_timestamp).as_days() as f64;
-            let progress = (elapsed_days / 1825.0).clamp(0.0, 1.0);
+            let progress = (elapsed_days / CULTURAL_SHIFT_RAMP_DAYS).clamp(0.0, 1.0);
 
             for (path, target) in shift.target_values.iter() {
                 let base_value = snapshot.get_value(path);
@@ -452,14 +455,16 @@ mod tests {
         let timestamp = Timestamp::from_ymd_hms(2024, 1, 1, 0, 0, 0);
         let shift_start = timestamp + Duration::days(30);
 
-        let shift = CulturalShift::new(shift_start)
-            .with_target(MacrosystemPath::CulturalStress, 0.9);
+        let shift =
+            CulturalShift::new(shift_start).with_target(MacrosystemPath::CulturalStress, 0.9);
         chronosystem.add_cultural_shift(shift);
 
         let baseline = macro_ctx.get_value(&MacrosystemPath::CulturalStress);
         let snapshot = macro_ctx.interpolate_for_timestamp(&chronosystem, timestamp);
 
-        assert!((snapshot.get_value(&MacrosystemPath::CulturalStress) - baseline).abs() < f64::EPSILON);
+        assert!(
+            (snapshot.get_value(&MacrosystemPath::CulturalStress) - baseline).abs() < f64::EPSILON
+        );
     }
 
     #[test]
@@ -488,9 +493,11 @@ mod tests {
             let value = macro_ctx.get_value(&path);
             // Most values are 0-1, except individualism_collectivism which is -1 to 1
             if matches!(path, MacrosystemPath::IndividualismCollectivism) {
-                assert!(value >= -1.0 && value <= 1.0);
+                assert!(value >= -1.0);
+                assert!(value <= 1.0);
             } else {
-                assert!(value >= 0.0 && value <= 1.0);
+                assert!(value >= 0.0);
+                assert!(value <= 1.0);
             }
         }
     }
@@ -691,7 +698,6 @@ mod tests {
                 < f64::EPSILON
         );
     }
-
 
     #[test]
     fn macrosystem_creation_default() {
@@ -1289,13 +1295,13 @@ mod tests {
         assert!(
             (immediate.get_value(&MacrosystemPath::IndividualismCollectivism)
                 - base.get_value(&MacrosystemPath::IndividualismCollectivism))
-                .abs()
+            .abs()
                 < f64::EPSILON
         );
         assert!(
             (immediate.get_value(&MacrosystemPath::PowerDistance)
                 - base.get_value(&MacrosystemPath::PowerDistance))
-                .abs()
+            .abs()
                 < f64::EPSILON
         );
     }
@@ -1322,9 +1328,7 @@ mod tests {
             (snapshot.get_value(&MacrosystemPath::IndividualismCollectivism) - expected_ic).abs()
                 < 0.01
         );
-        assert!(
-            (snapshot.get_value(&MacrosystemPath::PowerDistance) - expected_pd).abs() < 0.01
-        );
+        assert!((snapshot.get_value(&MacrosystemPath::PowerDistance) - expected_pd).abs() < 0.01);
     }
 
     #[test]
@@ -1341,11 +1345,8 @@ mod tests {
         let snapshot = base.interpolate_for_timestamp(&chrono, end);
 
         assert!(
-            (snapshot.get_value(&MacrosystemPath::IndividualismCollectivism) - 0.8).abs()
-                < 0.0001
+            (snapshot.get_value(&MacrosystemPath::IndividualismCollectivism) - 0.8).abs() < 0.0001
         );
-        assert!(
-            (snapshot.get_value(&MacrosystemPath::PowerDistance) - 0.2).abs() < 0.0001
-        );
+        assert!((snapshot.get_value(&MacrosystemPath::PowerDistance) - 0.2).abs() < 0.0001);
     }
 }

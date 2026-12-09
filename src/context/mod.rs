@@ -16,21 +16,29 @@
 //! not gradual decay. Mesosystem values are always computed from microsystem data.
 
 mod chronosystem;
+mod context_change;
 mod effects;
 mod exosystem;
 mod macrosystem;
 mod mesosystem;
 mod microsystem;
+pub(crate) mod segment_grid;
 
 pub use chronosystem::{
     ChronosystemContext, CohortEffects, CriticalPeriod, CulturalShift, HistoricalPeriod,
     NonNormativeEvent, NormativeTransition, TurningPoint, TurningPointDomain,
 };
-pub(crate) use effects::apply_context_effects;
+pub use context_change::ContextChange;
+pub(crate) use context_change::{ContextTimeline, ContextVersions};
+pub(crate) use effects::{
+    cohort_offset, ContextDimension, ContextGates, ContextTarget, ContextTargetCache,
+    ContextTargetInputs,
+};
 pub use exosystem::{ExosystemContext, ParentWorkQuality};
 pub use macrosystem::{
     CulturalOrientation, InstitutionalStructure, MacrosystemConstraintSet, MacrosystemContext,
 };
+pub(crate) use macrosystem::CULTURAL_SHIFT_RAMP_DAYS;
 pub use mesosystem::{
     passes_proximal_process_gate, passes_proximal_process_gate_with_reciprocity, MesosystemCache,
     MesosystemLinkage, MesosystemState, ProximalProcessGateError,
@@ -42,11 +50,12 @@ pub use microsystem::{
     Microsystem, MicrosystemType, NeighborhoodContext, ReligiousContext, SocialContext,
     WorkContext,
 };
+pub(crate) use segment_grid::{segment_cuts, GridResolution, SegmentGridInputs};
 
 use crate::enums::{ApparentGender, ApparentRace, ContextPath, VisibleTrait};
 use crate::state::DemandCharacteristics;
 use crate::types::MicrosystemId;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PadBounds {
@@ -65,7 +74,7 @@ pub(crate) struct PadBounds {
 ///
 /// # Microsystem Storage
 ///
-/// Microsystems are stored in a HashMap keyed by MicrosystemId. This allows:
+/// Microsystems are stored in a BTreeMap keyed by MicrosystemId (sorted, so iteration order is deterministic). This allows:
 /// - Multiple microsystems of the same type (e.g., two jobs)
 /// - O(1) lookup by ID
 /// - Efficient iteration for mesosystem computation
@@ -79,7 +88,7 @@ pub(crate) struct PadBounds {
 #[derive(Debug, Clone, PartialEq)]
 pub struct EcologicalContext {
     /// Microsystem instances keyed by ID.
-    microsystems: HashMap<MicrosystemId, Microsystem>,
+    microsystems: BTreeMap<MicrosystemId, Microsystem>,
 
     /// Exosystem context (indirect influences).
     exosystem: ExosystemContext,
@@ -102,7 +111,7 @@ impl EcologicalContext {
     #[must_use]
     pub fn new() -> Self {
         EcologicalContext {
-            microsystems: HashMap::new(),
+            microsystems: BTreeMap::new(),
             exosystem: ExosystemContext::default(),
             macrosystem: MacrosystemContext::default(),
             chronosystem: ChronosystemContext::default(),
@@ -850,7 +859,8 @@ mod tests {
     fn exosystem_accessor() {
         let context = EcologicalContext::default();
         let exo = context.exosystem();
-        assert!(exo.resource_availability >= 0.0 && exo.resource_availability <= 1.0);
+        assert!(exo.resource_availability >= 0.0);
+        assert!(exo.resource_availability <= 1.0);
     }
 
     #[test]
@@ -906,7 +916,8 @@ mod tests {
         let path = ContextPath::Macrosystem(MacrosystemPath::PowerDistance);
         let value = context.get(&path);
         assert!(value.is_some());
-        assert!(value.unwrap() >= 0.0 && value.unwrap() <= 1.0);
+        assert!(value.unwrap() >= 0.0);
+        assert!(value.unwrap() <= 1.0);
     }
 
     #[test]
@@ -1151,7 +1162,8 @@ mod tests {
         context.add_microsystem(family_id.clone(), Microsystem::new_family(family));
 
         let spillover = context.get_spillover(&work_id, &family_id);
-        assert!(spillover >= 0.0 && spillover <= 1.0);
+        assert!(spillover >= 0.0);
+        assert!(spillover <= 1.0);
     }
 
     #[test]
@@ -1171,7 +1183,8 @@ mod tests {
         context.add_microsystem(family_id.clone(), Microsystem::new_family(family));
 
         let conflict = context.get_role_conflict(&work_id, &family_id);
-        assert!(conflict >= 0.0 && conflict <= 1.0);
+        assert!(conflict >= 0.0);
+        assert!(conflict <= 1.0);
     }
 
     #[test]
@@ -1245,7 +1258,8 @@ mod tests {
 
         let stress = context.aggregate_stress();
         // Work stress = 0.8
-        assert!(stress > 0.0 && stress <= 1.0);
+        assert!(stress > 0.0);
+        assert!(stress <= 1.0);
     }
 
     #[test]
@@ -1272,9 +1286,12 @@ mod tests {
         let context = EcologicalContext::default();
         let bounds = context.compute_pad_bounds();
 
-        assert!(bounds.valence_max <= 1.0 && bounds.valence_max >= 0.4);
-        assert!(bounds.arousal_max <= 1.0 && bounds.arousal_max >= 0.4);
-        assert!(bounds.dominance_max <= 1.0 && bounds.dominance_max >= 0.3);
+        assert!(bounds.valence_max <= 1.0);
+        assert!(bounds.valence_max >= 0.4);
+        assert!(bounds.arousal_max <= 1.0);
+        assert!(bounds.arousal_max >= 0.4);
+        assert!(bounds.dominance_max <= 1.0);
+        assert!(bounds.dominance_max >= 0.3);
     }
 
     #[test]

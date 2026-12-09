@@ -3,6 +3,7 @@ use behaviorsim_rs::enums::Species;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::StateInterpreter;
 use behaviorsim_rs::types::{EntityId, Timestamp};
+use behaviorsim_rs::enums::InterpretationKey;
 
 #[test]
 fn mock_b_person_in_crisis() {
@@ -61,42 +62,42 @@ fn mock_b_person_in_crisis() {
     let interpreter = StateInterpreter::from_state(state.individual_state());
 
     assert_eq!(
-        interpreter.interpretations().get("valence").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Valence).unwrap(),
         "feeling very negative"
     );
     assert_eq!(
-        interpreter.interpretations().get("arousal").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Arousal).unwrap(),
         "very low energy"
     );
     assert_eq!(
-        interpreter.interpretations().get("dominance").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Dominance).unwrap(),
         "feeling very out of control"
     );
     assert_eq!(
-        interpreter.interpretations().get("stress").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Stress).unwrap(),
         "experiencing severe stress"
     );
     assert_eq!(
-        interpreter.interpretations().get("fatigue").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Fatigue).unwrap(),
         "extremely fatigued"
     );
     assert_eq!(
-        interpreter.interpretations().get("purpose").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Purpose).unwrap(),
         "lacks sense of purpose"
     );
     assert_eq!(
-        interpreter.interpretations().get("loneliness").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Loneliness).unwrap(),
         "feeling very lonely"
     );
     assert_eq!(
         interpreter
             .interpretations()
-            .get("perceived_reciprocal_caring")
+            .get(&InterpretationKey::PerceivedReciprocalCaring)
             .unwrap(),
         "feels uncared for by others"
     );
     assert_eq!(
-        interpreter.interpretations().get("depression").unwrap(),
+        interpreter.interpretations().get(&InterpretationKey::Depression).unwrap(),
         "experiencing severe depression"
     );
 

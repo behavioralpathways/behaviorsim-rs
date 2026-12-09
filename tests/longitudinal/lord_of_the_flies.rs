@@ -23,6 +23,7 @@ use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
 use behaviorsim_rs::GroupId;
+use behaviorsim_rs::types::EventId;
 
 #[test]
 fn lord_of_the_flies() {
@@ -196,7 +197,7 @@ fn lord_of_the_flies() {
     let day_2 = reference + Duration::days(2);
 
     // Day 2: Successful shelter building (achievement, inclusion)
-    let shelter_achievement = EventBuilder::new(EventType::AchieveGoalMajor)
+    let shelter_achievement = EventBuilder::new(EventId::new("achieve_goal_major_1").unwrap(), EventType::AchieveGoalMajor)
         .target(ralph_id.clone())
         .severity(0.6)
         .payload(EventPayload::Achievement {
@@ -220,7 +221,7 @@ fn lord_of_the_flies() {
     all_boys.extend(littlun_ids.iter().cloned());
 
     for boy_id in all_boys.iter() {
-        let inclusion = EventBuilder::new(EventType::ExperienceInclusionPeer)
+        let inclusion = EventBuilder::new(EventId::new(format!("experience_inclusion_peer_1_{boy_id}")).unwrap(), EventType::ExperienceInclusionPeer)
             .target(boy_id.clone())
             .severity(0.5)
             .payload(EventPayload::SocialInclusion {
@@ -234,7 +235,7 @@ fn lord_of_the_flies() {
     let day_5 = reference + Duration::days(5);
 
     // Day 5: Fire duty established (Ralph's leadership legitimized)
-    let fire_achievement = EventBuilder::new(EventType::AchieveGoalMajor)
+    let fire_achievement = EventBuilder::new(EventId::new("achieve_goal_major_2").unwrap(), EventType::AchieveGoalMajor)
         .target(ralph_id.clone())
         .severity(0.7)
         .payload(EventPayload::Achievement {
@@ -254,7 +255,7 @@ fn lord_of_the_flies() {
     let day_8 = reference + Duration::days(8);
 
     // Day 8: Jack lets fire go out while hunting (conflict with Ralph)
-    let fire_conflict = EventBuilder::new(EventType::ExperienceConflictInterpersonal)
+    let fire_conflict = EventBuilder::new(EventId::new("experience_conflict_interpersonal_1").unwrap(), EventType::ExperienceConflictInterpersonal)
         .source(jack_id.clone())
         .target(ralph_id.clone())
         .severity(0.6)
@@ -268,7 +269,7 @@ fn lord_of_the_flies() {
     sim.add_event(fire_conflict, day_8);
 
     // Ralph experiences betrayal of trust (Jack abandoned duty)
-    let betrayal = EventBuilder::new(EventType::ExperienceBetrayalTrust)
+    let betrayal = EventBuilder::new(EventId::new("experience_betrayal_trust_1").unwrap(), EventType::ExperienceBetrayalTrust)
         .source(jack_id.clone())
         .target(ralph_id.clone())
         .severity(0.5)
@@ -282,7 +283,7 @@ fn lord_of_the_flies() {
     let day_12 = reference + Duration::days(12);
 
     // Day 12: Jack's first successful hunt (empowerment, status gain)
-    let hunt_success = EventBuilder::new(EventType::GainPowerPersonal)
+    let hunt_success = EventBuilder::new(EventId::new("gain_power_personal_1").unwrap(), EventType::GainPowerPersonal)
         .target(jack_id.clone())
         .severity(0.7)
         .build()
@@ -293,7 +294,7 @@ fn lord_of_the_flies() {
     let mut meat_recipients = vec![roger_id.clone(), sam_id.clone(), eric_id.clone()];
     meat_recipients.extend(littlun_ids.iter().cloned());
     for boy_id in meat_recipients.iter() {
-        let meat_support = EventBuilder::new(EventType::ExperienceInclusionPeer)
+        let meat_support = EventBuilder::new(EventId::new(format!("experience_inclusion_peer_2_{boy_id}")).unwrap(), EventType::ExperienceInclusionPeer)
             .source(jack_id.clone())
             .target(boy_id.clone())
             .severity(0.6)
@@ -311,7 +312,7 @@ fn lord_of_the_flies() {
     let day_15 = reference + Duration::days(15);
 
     // Day 15: Jack formally breaks away, forms hunter tribe
-    let split_conflict = EventBuilder::new(EventType::ExperienceConflictInterpersonal)
+    let split_conflict = EventBuilder::new(EventId::new("experience_conflict_interpersonal_2").unwrap(), EventType::ExperienceConflictInterpersonal)
         .source(jack_id.clone())
         .target(ralph_id.clone())
         .severity(0.8)
@@ -325,7 +326,7 @@ fn lord_of_the_flies() {
     sim.add_event(split_conflict, day_15);
 
     // Ralph experiences loss of status/power
-    let power_loss = EventBuilder::new(EventType::FailGoalMajor)
+    let power_loss = EventBuilder::new(EventId::new("fail_goal_major_1").unwrap(), EventType::FailGoalMajor)
         .target(ralph_id.clone())
         .severity(0.7)
         .payload(EventPayload::Failure {
@@ -340,7 +341,7 @@ fn lord_of_the_flies() {
 
     // Day 18: Roger and twins defect to Jack's tribe
     for defector in [&roger_id, &sam_id, &eric_id] {
-        let exclusion = EventBuilder::new(EventType::ExperienceExclusionPeer)
+        let exclusion = EventBuilder::new(EventId::new(format!("experience_exclusion_peer_1_{defector}")).unwrap(), EventType::ExperienceExclusionPeer)
             .source(defector.clone())
             .target(ralph_id.clone())
             .severity(0.6)
@@ -356,7 +357,7 @@ fn lord_of_the_flies() {
     let day_20 = reference + Duration::days(20);
 
     // Day 20: First mockery of Piggy (public humiliation)
-    let piggy_humiliation = EventBuilder::new(EventType::ExperienceHumiliationPublic)
+    let piggy_humiliation = EventBuilder::new(EventId::new("experience_humiliation_public_1").unwrap(), EventType::ExperienceHumiliationPublic)
         .source(jack_id.clone())
         .target(piggy_id.clone())
         .severity(0.6)
@@ -369,7 +370,7 @@ fn lord_of_the_flies() {
     sim.add_event(piggy_humiliation, day_20);
 
     // Piggy experiences peer rejection
-    let piggy_rejection = EventBuilder::new(EventType::ExperienceRejectionPeer)
+    let piggy_rejection = EventBuilder::new(EventId::new("experience_rejection_peer_1").unwrap(), EventType::ExperienceRejectionPeer)
         .source(jack_id.clone())
         .target(piggy_id.clone())
         .severity(0.7)
@@ -388,7 +389,7 @@ fn lord_of_the_flies() {
     // Day 28: Most littluns join Jack's tribe
     for littlun in littlun_ids.iter().take(4) {
         // 4 out of 5 littluns defect
-        let littlun_defection = EventBuilder::new(EventType::ExperienceExclusionPeer)
+        let littlun_defection = EventBuilder::new(EventId::new(format!("experience_exclusion_peer_2_{littlun}")).unwrap(), EventType::ExperienceExclusionPeer)
             .source(littlun.clone())
             .target(ralph_id.clone())
             .severity(0.5)
@@ -397,7 +398,7 @@ fn lord_of_the_flies() {
         sim.add_event(littlun_defection, day_28);
 
         // They join Jack's group (inclusion by hunters)
-        let hunter_inclusion = EventBuilder::new(EventType::ExperienceInclusionPeer)
+        let hunter_inclusion = EventBuilder::new(EventId::new(format!("experience_inclusion_peer_3_{littlun}")).unwrap(), EventType::ExperienceInclusionPeer)
             .source(jack_id.clone())
             .target(littlun.clone())
             .severity(0.6)
@@ -409,7 +410,7 @@ fn lord_of_the_flies() {
     let day_30 = reference + Duration::days(30);
 
     // Day 30: Jack stages a feast, demonstrates dominance
-    let feast_power = EventBuilder::new(EventType::GainPowerPersonal)
+    let feast_power = EventBuilder::new(EventId::new("gain_power_personal_2").unwrap(), EventType::GainPowerPersonal)
         .target(jack_id.clone())
         .severity(0.8)
         .build()
@@ -417,7 +418,7 @@ fn lord_of_the_flies() {
     sim.add_event(feast_power, day_30);
 
     // Piggy experiences chronic isolation
-    let piggy_isolation = EventBuilder::new(EventType::ExperienceIsolationChronic)
+    let piggy_isolation = EventBuilder::new(EventId::new("experience_isolation_chronic_1").unwrap(), EventType::ExperienceIsolationChronic)
         .target(piggy_id.clone())
         .severity(0.7)
         .build()
@@ -427,7 +428,7 @@ fn lord_of_the_flies() {
     let day_33 = reference + Duration::days(33);
 
     // Day 33: Physical intimidation escalates (Roger throws rocks near littluns)
-    let intimidation = EventBuilder::new(EventType::ExperienceConflictInterpersonal)
+    let intimidation = EventBuilder::new(EventId::new("experience_conflict_interpersonal_3").unwrap(), EventType::ExperienceConflictInterpersonal)
         .source(roger_id.clone())
         .target(littlun_ids[0].clone())
         .severity(0.6)
@@ -442,7 +443,7 @@ fn lord_of_the_flies() {
 
     // Littluns experience chronic stress and fear
     for littlun in littlun_ids.iter() {
-        let stress = EventBuilder::new(EventType::ExperienceStrainFinancial) // Using as proxy for general strain
+        let stress = EventBuilder::new(EventId::new(format!("experience_strain_financial_1_{littlun}")).unwrap(), EventType::ExperienceStrainFinancial) // Using as proxy for general strain
             .target(littlun.clone())
             .severity(0.5)
             .build()
@@ -459,7 +460,7 @@ fn lord_of_the_flies() {
     let day_38 = reference + Duration::days(38);
 
     // Day 38: Jack's tribe raids Ralph's camp (violence, theft)
-    let raid_violence = EventBuilder::new(EventType::ExperienceConflictInterpersonal)
+    let raid_violence = EventBuilder::new(EventId::new("experience_conflict_interpersonal_4").unwrap(), EventType::ExperienceConflictInterpersonal)
         .source(jack_id.clone())
         .target(ralph_id.clone())
         .severity(0.8)
@@ -474,7 +475,7 @@ fn lord_of_the_flies() {
 
     // Ralph and Piggy experience traumatic exposure (physical threat)
     for victim in [&ralph_id, &piggy_id] {
-        let trauma = EventBuilder::new(EventType::ExperienceCombatMilitary) // Proxy for violent encounter
+        let trauma = EventBuilder::new(EventId::new(format!("experience_combat_military_1_{victim}")).unwrap(), EventType::ExperienceCombatMilitary) // Proxy for violent encounter
             .target(victim.clone())
             .severity(0.7)
             .payload(EventPayload::TraumaticExposure {
@@ -489,7 +490,7 @@ fn lord_of_the_flies() {
     let day_42 = reference + Duration::days(42);
 
     // Day 42: Escalating mockery and physical threats toward Piggy
-    let piggy_shaming = EventBuilder::new(EventType::ExperienceShamingPublic)
+    let piggy_shaming = EventBuilder::new(EventId::new("experience_shaming_public_1").unwrap(), EventType::ExperienceShamingPublic)
         .source(jack_id.clone())
         .target(piggy_id.clone())
         .severity(0.8)
@@ -498,7 +499,7 @@ fn lord_of_the_flies() {
     sim.add_event(piggy_shaming, day_42);
 
     // Roger begins explicitly targeting Piggy
-    let roger_threat = EventBuilder::new(EventType::ExperienceConflictInterpersonal)
+    let roger_threat = EventBuilder::new(EventId::new("experience_conflict_interpersonal_5").unwrap(), EventType::ExperienceConflictInterpersonal)
         .source(roger_id.clone())
         .target(piggy_id.clone())
         .severity(0.7)
@@ -532,7 +533,7 @@ fn lord_of_the_flies() {
     all_witnesses.extend(littlun_ids.iter().cloned());
 
     for boy_id in all_witnesses.iter() {
-        let witness_murder = EventBuilder::new(EventType::ExperienceCombatMilitary) // Proxy for witnessing killing
+        let witness_murder = EventBuilder::new(EventId::new(format!("experience_combat_military_2_{boy_id}")).unwrap(), EventType::ExperienceCombatMilitary) // Proxy for witnessing killing
             .target(boy_id.clone())
             .severity(0.9)
             .payload(EventPayload::TraumaticExposure {
@@ -544,7 +545,7 @@ fn lord_of_the_flies() {
         sim.add_event(witness_murder, day_48);
 
         // All experience loss of person (Simon's death)
-        let loss = EventBuilder::new(EventType::LosePersonDeath)
+        let loss = EventBuilder::new(EventId::new(format!("lose_person_death_1_{boy_id}")).unwrap(), EventType::LosePersonDeath)
             .target(boy_id.clone())
             .severity(0.8)
             .payload(EventPayload::Loss {
@@ -562,7 +563,7 @@ fn lord_of_the_flies() {
 
     // Day 50: Aftermath - guilt, denial, psychological fracturing
     // Ralph and Piggy experience severe conflict with reality
-    let ralph_guilt = EventBuilder::new(EventType::ExperienceConflictInterpersonal)
+    let ralph_guilt = EventBuilder::new(EventId::new("experience_conflict_interpersonal_6").unwrap(), EventType::ExperienceConflictInterpersonal)
         .target(ralph_id.clone())
         .severity(0.8)
         .build()
@@ -579,7 +580,7 @@ fn lord_of_the_flies() {
 
     // Day 52: Piggy experiences peak isolation and burdensomeness
     // His thwarted belongingness and perceived burdensomeness should be very high
-    let piggy_burden = EventBuilder::new(EventType::ExperienceRejectionPeer)
+    let piggy_burden = EventBuilder::new(EventId::new("experience_rejection_peer_2").unwrap(), EventType::ExperienceRejectionPeer)
         .source(jack_id.clone())
         .target(piggy_id.clone())
         .severity(0.9)
@@ -588,7 +589,7 @@ fn lord_of_the_flies() {
     sim.add_event(piggy_burden, day_52);
 
     // Explicit burden feedback
-    let burden_feedback = EventBuilder::new(EventType::ExperienceConflictInterpersonal)
+    let burden_feedback = EventBuilder::new(EventId::new("experience_conflict_interpersonal_7").unwrap(), EventType::ExperienceConflictInterpersonal)
         .source(jack_id.clone())
         .target(piggy_id.clone())
         .severity(0.9)
@@ -605,7 +606,7 @@ fn lord_of_the_flies() {
 
     // Day 54: Roger kills Piggy (calculated, cold-blooded murder)
     // This is a weapon-based violence event
-    let piggy_murder = EventBuilder::new(EventType::ExperienceCombatMilitary)
+    let piggy_murder = EventBuilder::new(EventId::new("experience_combat_military_3").unwrap(), EventType::ExperienceCombatMilitary)
         .source(roger_id.clone())
         .target(piggy_id.clone())
         .severity(1.0)
@@ -618,7 +619,7 @@ fn lord_of_the_flies() {
     sim.add_event(piggy_murder, day_54);
 
     // Ralph witnesses Piggy's murder
-    let ralph_witness = EventBuilder::new(EventType::ExperienceCombatMilitary)
+    let ralph_witness = EventBuilder::new(EventId::new("experience_combat_military_4").unwrap(), EventType::ExperienceCombatMilitary)
         .target(ralph_id.clone())
         .severity(0.95)
         .payload(EventPayload::TraumaticExposure {
@@ -630,7 +631,7 @@ fn lord_of_the_flies() {
     sim.add_event(ralph_witness, day_54);
 
     // Ralph experiences loss of last ally
-    let ralph_loss = EventBuilder::new(EventType::LosePersonDeath)
+    let ralph_loss = EventBuilder::new(EventId::new("lose_person_death_2").unwrap(), EventType::LosePersonDeath)
         .target(ralph_id.clone())
         .severity(0.9)
         .payload(EventPayload::Loss {
@@ -649,7 +650,7 @@ fn lord_of_the_flies() {
     let day_56 = reference + Duration::days(56);
 
     // Day 56: Jack declares hunt for Ralph
-    let hunt_begins = EventBuilder::new(EventType::ExperienceCombatMilitary)
+    let hunt_begins = EventBuilder::new(EventId::new("experience_combat_military_5").unwrap(), EventType::ExperienceCombatMilitary)
         .source(jack_id.clone())
         .target(ralph_id.clone())
         .severity(0.9)
@@ -664,7 +665,7 @@ fn lord_of_the_flies() {
     let day_58 = reference + Duration::days(58);
 
     // Day 58: Ralph in hiding, chronic extreme stress and isolation
-    let ralph_isolation = EventBuilder::new(EventType::ExperienceIsolationChronic)
+    let ralph_isolation = EventBuilder::new(EventId::new("experience_isolation_chronic_2").unwrap(), EventType::ExperienceIsolationChronic)
         .target(ralph_id.clone())
         .severity(0.95)
         .build()
@@ -674,7 +675,7 @@ fn lord_of_the_flies() {
     let day_60 = reference + Duration::days(60);
 
     // Day 60: Final confrontation (before naval officer arrives)
-    let final_violence = EventBuilder::new(EventType::ExperienceCombatMilitary)
+    let final_violence = EventBuilder::new(EventId::new("experience_combat_military_6").unwrap(), EventType::ExperienceCombatMilitary)
         .source(jack_id.clone())
         .target(ralph_id.clone())
         .severity(0.95)

@@ -174,7 +174,7 @@ pub enum EventType {
     WitnessViolencePhysical,
 
     /// Custom event with developer-provided EventSpec.
-    /// Use `Event::custom(spec)` to create events with this type.
+    /// Use `EventBuilder::custom(EventId::new("custom_1").unwrap(), id, spec)` to create events with this type.
     Custom,
 }
 
@@ -185,7 +185,7 @@ impl EventType {
     /// across all 22 psychological dimensions, chronic flags, and permanence values.
     ///
     /// For `Custom` events, returns a default (zero-impact) spec. Custom events
-    /// should be created with `Event::custom(spec)` which stores the spec directly.
+    /// should be created with `EventBuilder::custom(EventId::new("custom_2").unwrap(), id, spec)` which stores the spec directly.
     #[must_use]
     pub fn spec(&self) -> EventSpec {
         match self {

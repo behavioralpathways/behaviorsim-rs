@@ -15,9 +15,10 @@
 //! ```ignore
 //! use behaviorsim_rs::event::{Event, EventBuilder};
 //! use behaviorsim_rs::enums::EventType;
+//! use behaviorsim_rs::types::EventId;
 //!
 //! // Build an event
-//! let event = EventBuilder::new(EventType::EndRelationshipRomantic)
+//! let event = EventBuilder::new(EventId::new("breakup").unwrap(), EventType::EndRelationshipRomantic)
 //!     .severity(0.8)
 //!     .build()
 //!     .unwrap();

@@ -14,10 +14,11 @@
 //!   temperament that set proximal processes in motion (curiosity, drive,
 //!   self-efficacy)
 
+use crate::enums::EfficacyDomain;
 use crate::state::{DemandCharacteristics, StateValue};
 use crate::types::Duration;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Person characteristics per the PPCT model.
 ///
@@ -71,7 +72,7 @@ pub struct PersonCharacteristics {
     curiosity_tendency: StateValue,
 
     /// Domain-specific self-efficacy beliefs (0-1).
-    self_efficacy_by_domain: HashMap<String, f32>,
+    self_efficacy_by_domain: BTreeMap<EfficacyDomain, f32>,
 
     /// Observable characteristics that shape social responses.
     demand_characteristics: DemandCharacteristics,
@@ -133,7 +134,7 @@ impl PersonCharacteristics {
             curiosity_tendency: StateValue::new(0.5)
                 .with_bounds(0.0, 1.0)
                 .with_decay_half_life(Self::CURIOSITY_DECAY),
-            self_efficacy_by_domain: HashMap::new(),
+            self_efficacy_by_domain: BTreeMap::new(),
             demand_characteristics: DemandCharacteristics::default(),
         }
     }
@@ -231,9 +232,9 @@ impl PersonCharacteristics {
 
     /// Sets a domain-specific self-efficacy value.
     #[must_use]
-    pub fn with_self_efficacy(mut self, domain: impl Into<String>, value: f32) -> Self {
+    pub fn with_self_efficacy(mut self, domain: EfficacyDomain, value: f32) -> Self {
         let clamped = value.clamp(0.0, 1.0);
-        self.self_efficacy_by_domain.insert(domain.into(), clamped);
+        self.self_efficacy_by_domain.insert(domain, clamped);
         self
     }
 
@@ -289,8 +290,8 @@ impl PersonCharacteristics {
 
     /// Returns the self-efficacy value for a domain, if present.
     #[must_use]
-    pub fn self_efficacy(&self, domain: &str) -> Option<f32> {
-        self.self_efficacy_by_domain.get(domain).copied()
+    pub fn self_efficacy(&self, domain: EfficacyDomain) -> Option<f32> {
+        self.self_efficacy_by_domain.get(&domain).copied()
     }
 
     // --- StateValue References ---
@@ -345,7 +346,7 @@ impl PersonCharacteristics {
 
     /// Returns a reference to the self-efficacy map.
     #[must_use]
-    pub fn self_efficacy_by_domain(&self) -> &HashMap<String, f32> {
+    pub fn self_efficacy_by_domain(&self) -> &BTreeMap<EfficacyDomain, f32> {
         &self.self_efficacy_by_domain
     }
 
@@ -398,29 +399,17 @@ impl PersonCharacteristics {
     }
 
     /// Returns a mutable reference to the self-efficacy map.
-    pub fn self_efficacy_by_domain_mut(&mut self) -> &mut HashMap<String, f32> {
+    pub fn self_efficacy_by_domain_mut(&mut self) -> &mut BTreeMap<EfficacyDomain, f32> {
         &mut self.self_efficacy_by_domain
     }
 
     /// Sets a domain-specific self-efficacy value.
-    pub fn set_self_efficacy(&mut self, domain: impl Into<String>, value: f32) {
+    pub fn set_self_efficacy(&mut self, domain: EfficacyDomain, value: f32) {
         let clamped = value.clamp(0.0, 1.0);
-        self.self_efficacy_by_domain.insert(domain.into(), clamped);
+        self.self_efficacy_by_domain.insert(domain, clamped);
     }
 
     // --- Decay ---
-
-    /// Applies decay to all person characteristics over the specified duration.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        self.cognitive_ability.apply_decay(elapsed);
-        self.emotional_regulation_assets.apply_decay(elapsed);
-        self.social_capital.apply_decay(elapsed);
-        self.material_security.apply_decay(elapsed);
-        self.experience_diversity.apply_decay(elapsed);
-        self.baseline_motivation.apply_decay(elapsed);
-        self.persistence_tendency.apply_decay(elapsed);
-        self.curiosity_tendency.apply_decay(elapsed);
-    }
 
     /// Resets all deltas to zero.
     pub fn reset_deltas(&mut self) {
@@ -484,8 +473,10 @@ mod tests {
         let pc = PersonCharacteristics::new();
 
         // All values should be around 0.3-0.5 for healthy defaults
-        assert!(pc.resource() >= 0.3 && pc.resource() <= 0.7);
-        assert!(pc.force() >= 0.3 && pc.force() <= 0.7);
+        assert!(pc.resource() >= 0.3);
+        assert!(pc.resource() <= 0.7);
+        assert!(pc.force() >= 0.3);
+        assert!(pc.force() <= 0.7);
     }
 
     #[test]
@@ -493,11 +484,11 @@ mod tests {
         let pc = PersonCharacteristics::new()
             .with_cognitive_ability_base(0.8)
             .with_baseline_motivation_base(0.9)
-            .with_self_efficacy("work", 0.6);
+            .with_self_efficacy(EfficacyDomain::Work, 0.6);
 
         assert!((pc.cognitive_ability().base() - 0.8).abs() < f32::EPSILON);
         assert!((pc.baseline_motivation().base() - 0.9).abs() < f32::EPSILON);
-        assert!((pc.self_efficacy("work").unwrap() - 0.6).abs() < f32::EPSILON);
+        assert!((pc.self_efficacy(EfficacyDomain::Work).unwrap() - 0.6).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -516,21 +507,10 @@ mod tests {
     #[test]
     fn self_efficacy_setter_clamps() {
         let mut pc = PersonCharacteristics::new();
-        pc.set_self_efficacy("relationships", 1.5);
-        assert!((pc.self_efficacy("relationships").unwrap() - 1.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn decay_affects_all_dimensions() {
-        let mut pc = PersonCharacteristics::new();
-        pc.social_capital_mut().add_delta(0.4);
-        pc.baseline_motivation_mut().add_delta(0.4);
-
-        pc.apply_decay(Duration::months(1));
-
-        // Both should have decayed (1 month is their half-life)
-        assert!(pc.social_capital().delta() < 0.3);
-        assert!(pc.baseline_motivation().delta() < 0.3);
+        pc.set_self_efficacy(EfficacyDomain::Relationships, 1.5);
+        assert!(
+            (pc.self_efficacy(EfficacyDomain::Relationships).unwrap() - 1.0).abs() < f32::EPSILON
+        );
     }
 
     #[test]
@@ -604,7 +584,7 @@ mod tests {
         pc.experience_diversity_mut().add_delta(0.1);
         pc.curiosity_tendency_mut().add_delta(0.1);
         pc.self_efficacy_by_domain_mut()
-            .insert("school".to_string(), 0.4);
+            .insert(EfficacyDomain::School, 0.4);
 
         // Verify changes took effect
         assert!((pc.cognitive_ability().delta() - 0.1).abs() < f32::EPSILON);
@@ -612,7 +592,7 @@ mod tests {
         assert!((pc.material_security().delta() - 0.1).abs() < f32::EPSILON);
         assert!((pc.experience_diversity().delta() - 0.1).abs() < f32::EPSILON);
         assert!((pc.curiosity_tendency().delta() - 0.1).abs() < f32::EPSILON);
-        assert!((pc.self_efficacy("school").unwrap() - 0.4).abs() < f32::EPSILON);
+        assert!((pc.self_efficacy(EfficacyDomain::School).unwrap() - 0.4).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -626,7 +606,7 @@ mod tests {
             .with_baseline_motivation_base(0.9)
             .with_persistence_tendency_base(0.85)
             .with_curiosity_tendency_base(0.75)
-            .with_self_efficacy("health", 0.55);
+            .with_self_efficacy(EfficacyDomain::Health, 0.55);
 
         assert!((pc.cognitive_ability().base() - 0.7).abs() < f32::EPSILON);
         assert!((pc.emotional_regulation_assets().base() - 0.8).abs() < f32::EPSILON);
@@ -636,7 +616,7 @@ mod tests {
         assert!((pc.baseline_motivation().base() - 0.9).abs() < f32::EPSILON);
         assert!((pc.persistence_tendency().base() - 0.85).abs() < f32::EPSILON);
         assert!((pc.curiosity_tendency().base() - 0.75).abs() < f32::EPSILON);
-        assert!((pc.self_efficacy("health").unwrap() - 0.55).abs() < f32::EPSILON);
+        assert!((pc.self_efficacy(EfficacyDomain::Health).unwrap() - 0.55).abs() < f32::EPSILON);
     }
 
     #[test]

@@ -19,6 +19,7 @@ use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::{Disposition, MentalHealth, Needs, SocialCognition};
 use behaviorsim_rs::types::{Duration, EntityId, MicrosystemId, Timestamp};
 use behaviorsim_rs::GroupId;
+use behaviorsim_rs::types::EventId;
 
 const LOCAL_COUNT: usize = 60;
 const WAVE1_COUNT: usize = 30;
@@ -63,7 +64,7 @@ fn add_event(
     severity: f64,
     payload: EventPayload,
 ) {
-    let mut builder = EventBuilder::new(event_type)
+    let mut builder = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
         .target(target.clone())
         .severity(severity)
         .payload(payload);
@@ -1183,6 +1184,7 @@ fn mega_confluence_city() {
     {
         let anchored = sim.get_anchored_entity_mut(&ruth_id).unwrap();
         let memory = anchored.entity_mut().create_memory(
+            MemoryId::new("created_memory_1").unwrap(),
             "Workplace betrayal and recovery",
             vec![ruth_id.clone(), elias_id.clone()],
             vec![MemoryTag::Betrayal, MemoryTag::Conflict],

@@ -17,8 +17,8 @@
 //! - Trust decisions scale perceived risk by action stakes.
 
 use behaviorsim_rs::context::{
-    CulturalShift, EcologicalContext, FamilyContext, Microsystem, SocialContext, TurningPoint,
-    TurningPointDomain, WorkContext,
+    ContextChange, CulturalShift, EcologicalContext, FamilyContext, Microsystem, SocialContext,
+    TurningPoint, TurningPointDomain, WorkContext,
 };
 use behaviorsim_rs::entity::EntityBuilder;
 use behaviorsim_rs::enums::{
@@ -29,6 +29,7 @@ use behaviorsim_rs::relationship::TrustContext;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::Disposition;
 use behaviorsim_rs::types::{Duration, EntityId, MicrosystemId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 const ANCHOR_AGE: u64 = 18;
 
@@ -48,7 +49,7 @@ fn cultural_shift_caregiver_trust_life_course() {
         "amina",
         birth_date,
         reference,
-        engaged_context,
+        engaged_context.clone(),
         0.55,
     );
     let nadia_id = add_person(
@@ -56,7 +57,7 @@ fn cultural_shift_caregiver_trust_life_course() {
         "nadia",
         birth_date,
         reference,
-        isolated_context,
+        isolated_context.clone(),
         0.55,
     );
 
@@ -76,6 +77,13 @@ fn cultural_shift_caregiver_trust_life_course() {
         RelationshipSchema::Mentor,
         relationship_formed,
     );
+
+    // The snapshot at 18 is the truth then; the family and community each
+    // sister grew up in are declared from early childhood, so they shape the
+    // years before the snapshot too.
+    let childhood_start = birth_date + Duration::years(4);
+    declare_childhood_settings(&mut sim, &amina_id, &engaged_context, childhood_start);
+    declare_childhood_settings(&mut sim, &nadia_id, &isolated_context, childhood_start);
 
     add_shared_life_events(&mut sim, &amina_id, birth_date);
     add_shared_life_events(&mut sim, &nadia_id, birth_date);
@@ -318,6 +326,21 @@ fn add_person(
     sim.add_entity(entity, reference)
 }
 
+/// Declares the family and community settings of `context` from `from` on.
+fn declare_childhood_settings(
+    sim: &mut Simulation,
+    person: &EntityId,
+    context: &EcologicalContext,
+    from: Timestamp,
+) {
+    for setting in ["family_core", "community_group"] {
+        let id = MicrosystemId::new(setting).unwrap();
+        let microsystem = context.get_microsystem(&id).unwrap().clone();
+        let change = ContextChange::EnterMicrosystem { id, microsystem };
+        sim.add_context_change(person.clone(), change, from);
+    }
+}
+
 fn add_shared_life_events(sim: &mut Simulation, target: &EntityId, birth_date: Timestamp) {
     let events = [
         (8, EventType::ReceiveSupportEmotional, 0.5),
@@ -367,7 +390,7 @@ fn add_event(
     severity: f64,
     source: Option<&EntityId>,
 ) {
-    let mut builder = EventBuilder::new(event_type)
+    let mut builder = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
         .target(target.clone())
         .severity(severity);
 

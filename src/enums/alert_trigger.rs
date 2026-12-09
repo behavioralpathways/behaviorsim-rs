@@ -5,7 +5,7 @@
 use crate::enums::StatePath;
 
 /// Type of feedback spiral detected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 pub enum SpiralType {
     /// Stress-fatigue-impulse control spiral.
     Stress,
@@ -36,7 +36,7 @@ impl std::fmt::Display for SpiralType {
 /// Alerts can be triggered by thresholds being exceeded, feedback loops
 /// activating, or custom application-specific conditions.
 ///
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub enum AlertTrigger {
     /// A state dimension exceeded a threshold value.
     ThresholdExceeded(StatePath, f64),
@@ -165,6 +165,30 @@ mod tests {
             &AlertTrigger::spiral(SpiralType::Stress),
             StatePath::MentalHealth(MentalHealthPath::Depression),
             0.8
+        ));
+    }
+
+    #[test]
+    fn threshold_trigger_does_not_match_a_different_path() {
+        let trigger =
+            AlertTrigger::threshold(StatePath::MentalHealth(MentalHealthPath::Depression), 0.8);
+
+        assert!(!matches_threshold(
+            &trigger,
+            StatePath::MentalHealth(MentalHealthPath::SuicidalDesire),
+            0.8
+        ));
+    }
+
+    #[test]
+    fn threshold_trigger_does_not_match_a_different_value() {
+        let trigger =
+            AlertTrigger::threshold(StatePath::MentalHealth(MentalHealthPath::Depression), 0.8);
+
+        assert!(!matches_threshold(
+            &trigger,
+            StatePath::MentalHealth(MentalHealthPath::Depression),
+            0.3
         ));
     }
 

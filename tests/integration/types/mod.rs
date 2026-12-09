@@ -4,4 +4,3 @@
 
 mod duration_life_stage;
 mod duration_species;
-mod state_value_decay;

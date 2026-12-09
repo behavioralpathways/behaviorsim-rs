@@ -118,6 +118,9 @@ impl Species {
     ///
     /// Time scale is calculated as: human_lifespan / species_lifespan
     ///
+    /// Model choice, not a research finding: psychological time is assumed to
+    /// run in proportion to lifespan.
+    ///
     /// A higher time scale means faster psychological processing:
     /// - Human: 1.0x (baseline)
     /// - Dog: 6.67x (experiences ~7 psychological days per real day)

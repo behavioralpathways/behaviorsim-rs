@@ -224,6 +224,11 @@ impl IndividualState {
             .set_delta(value.clamp(0.0, 1.0));
     }
 
+    /// Returns the recent moral violation flag as a `StateValue` for crate-internal decay math.
+    pub(crate) fn recent_moral_violation_flag_mut(&mut self) -> &mut StateValue {
+        &mut self.recent_moral_violation_flag
+    }
+
     /// Returns a mutable reference to the Needs state.
     pub fn needs_mut(&mut self) -> &mut Needs {
         &mut self.needs
@@ -260,22 +265,6 @@ impl IndividualState {
     }
 
     // Unified operations
-
-    /// Applies decay to all state components over the specified duration.
-    ///
-    /// Note: Hexaco (personality) is stable and does not decay.
-    /// Note: Acquired Capability in MentalHealth does not decay.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        // Hexaco is stable - no decay
-        self.mood.apply_decay(elapsed);
-        self.recent_moral_violation_flag.apply_decay(elapsed);
-        self.needs.apply_decay(elapsed);
-        self.social_cognition.apply_decay(elapsed);
-        self.attachment.apply_decay(elapsed);
-        self.mental_health.apply_decay(elapsed);
-        self.disposition.apply_decay(elapsed);
-        self.person_characteristics.apply_decay(elapsed);
-    }
 
     /// Resets all deltas across all components.
     ///
@@ -418,54 +407,6 @@ mod tests {
     }
 
     #[test]
-    fn apply_decay_affects_all_decaying_components() {
-        let mut state = IndividualState::new();
-
-        state.mood_mut().add_valence_delta(0.8);
-        state.needs_mut().add_stress_delta(0.8);
-        state.disposition_mut().add_grievance_delta(0.8);
-        state.attachment_mut().add_anxiety_delta(0.8);
-
-        // Apply 1 week of decay
-        state.apply_decay(Duration::weeks(1));
-
-        // Mood should have decayed significantly (6 hour half-life)
-        assert!(state.mood().valence_delta() < 0.1);
-
-        // Stress should have decayed (12 hour half-life)
-        assert!(state.needs().stress().delta() < 0.1);
-
-        // Grievance should be halved (1 week half-life)
-        assert!(state.disposition().grievance().delta() < 0.5);
-
-        // Attachment deltas should decay
-        assert!(state.attachment().anxiety().delta() < 0.8);
-    }
-
-    #[test]
-    fn apply_decay_does_not_affect_acquired_capability() {
-        let mut state = IndividualState::new();
-
-        state.mental_health_mut().add_acquired_capability_delta(0.5);
-
-        state.apply_decay(Duration::years(10));
-
-        // AC should not have decayed
-        assert!((state.mental_health().acquired_capability().delta() - 0.5).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn recent_moral_violation_flag_decays_over_a_day() {
-        let mut state = IndividualState::new();
-        state.set_recent_moral_violation_flag(1.0);
-
-        state.apply_decay(Duration::hours(24));
-
-        let flag = state.recent_moral_violation_flag();
-        assert!((flag - 0.5).abs() < 0.01);
-    }
-
-    #[test]
     fn reset_all_deltas_clears_components() {
         let mut state = IndividualState::new();
 
@@ -582,8 +523,8 @@ mod tests {
     #[test]
     fn config_mutable() {
         let mut state = IndividualState::new();
-        state.config_mut().set_time_scale(2.0);
-        assert!((state.config().time_scale() - 2.0).abs() < f32::EPSILON);
+        state.config_mut().set_mental_health_enabled(false);
+        assert!(!state.config().mental_health_enabled());
     }
 
     #[test]
@@ -645,5 +586,117 @@ mod tests {
 
         state.set_recent_moral_violation_flag(-0.5);
         assert!((state.recent_moral_violation_flag() - 0.0).abs() < f32::EPSILON);
+    }
+
+    /// Moved from tests/integration/state/individual_state.rs (mechanical).
+    #[test]
+    fn individual_state_builder_pattern_composes_components() {
+        let hexaco = Hexaco::from_profile(PersonalityProfile::Leader);
+        let mood = Mood::new().with_valence_base(0.7).with_arousal_base(0.6);
+        let needs = Needs::new().with_fatigue_base(0.4).with_stress_base(0.5);
+        let mental_health = MentalHealth::new()
+            .with_depression_base(0.2)
+            .with_self_worth_base(0.8);
+        let disposition = Disposition::new()
+            .with_aggression_base(0.1)
+            .with_empathy_base(0.9);
+        let person_characteristics = PersonCharacteristics::new()
+            .with_social_capital_base(0.7)
+            .with_material_security_base(0.8);
+        let config = EntityModelConfig::animal_simple();
+
+        let state = IndividualState::new()
+            .with_hexaco(hexaco.clone())
+            .with_mood(mood.clone())
+            .with_needs(needs.clone())
+            .with_mental_health(mental_health.clone())
+            .with_disposition(disposition.clone())
+            .with_person_characteristics(person_characteristics.clone())
+            .with_config(config.clone());
+
+        assert_eq!(state.hexaco(), &hexaco, "Hexaco should match the set value");
+        assert_eq!(state.mood(), &mood, "Mood should match the set value");
+        assert_eq!(state.needs(), &needs, "Needs should match the set value");
+        assert_eq!(
+            state.mental_health(),
+            &mental_health,
+            "MentalHealth should match the set value"
+        );
+        assert_eq!(
+            state.disposition(),
+            &disposition,
+            "Disposition should match the set value"
+        );
+        assert_eq!(
+            state.person_characteristics(),
+            &person_characteristics,
+            "PersonCharacteristics should match the set value"
+        );
+        assert_eq!(
+            state.config(),
+            &config,
+            "EntityModelConfig should match the set value"
+        );
+
+        // Leader profile has high extraversion (0.8 in 0-1 scale = 0.6 in -1 to 1 scale)
+        assert!(
+            state.hexaco().extraversion() > 0.5,
+            "Leader profile should have high extraversion"
+        );
+        assert!(
+            (state.mood().valence_base() - 0.7).abs() < f32::EPSILON,
+            "Mood valence base should be 0.7"
+        );
+        assert!(
+            (state.needs().fatigue_base() - 0.4).abs() < f32::EPSILON,
+            "Needs fatigue base should be 0.4"
+        );
+        assert!(
+            (state.mental_health().depression().base() - 0.2).abs() < f32::EPSILON,
+            "MentalHealth depression base should be 0.2"
+        );
+        assert!(
+            (state.disposition().empathy().base() - 0.9).abs() < f32::EPSILON,
+            "Disposition empathy base should be 0.9"
+        );
+        assert!(
+            (state.person_characteristics().social_capital().base() - 0.7).abs() < f32::EPSILON,
+            "PersonCharacteristics social_capital base should be 0.7"
+        );
+
+        let state_reversed = IndividualState::new()
+            .with_config(config.clone())
+            .with_person_characteristics(person_characteristics.clone())
+            .with_disposition(disposition.clone())
+            .with_mental_health(mental_health.clone())
+            .with_needs(needs.clone())
+            .with_mood(mood.clone())
+            .with_hexaco(hexaco.clone());
+
+        assert_eq!(
+            state, state_reversed,
+            "Builder order should not affect final state"
+        );
+
+        let mut mutable_state = IndividualState::new()
+            .with_hexaco(hexaco.clone())
+            .with_mood(mood.clone())
+            .with_needs(needs.clone());
+
+        mutable_state.mood_mut().add_valence_delta(0.2);
+
+        assert!(
+            (mutable_state.mood().valence_delta() - 0.2).abs() < f32::EPSILON,
+            "Mood valence delta should be 0.2"
+        );
+        assert_eq!(
+            mutable_state.hexaco(),
+            &hexaco,
+            "Hexaco should be unchanged after mood modification"
+        );
+        assert!(
+            mutable_state.needs().fatigue().delta().abs() < f32::EPSILON,
+            "Needs fatigue delta should be unchanged"
+        );
     }
 }

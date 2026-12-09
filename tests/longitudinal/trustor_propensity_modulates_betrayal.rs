@@ -16,6 +16,7 @@ use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::Disposition;
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 const ANCHOR_AGE: u64 = 32;
 
@@ -50,7 +51,7 @@ fn trustor_propensity_modulates_betrayal() {
     build_trust_history(&mut high_sim, &maya_id, &mentor_id, betrayal_time);
     build_trust_history(&mut low_sim, &clara_id, &mentor2_id, betrayal_time);
 
-    let betrayal = EventBuilder::new(EventType::ExperienceBetrayalTrust)
+    let betrayal = EventBuilder::new(EventId::new("experience_betrayal_trust_1").unwrap(), EventType::ExperienceBetrayalTrust)
         .source(mentor_id.clone())
         .target(maya_id.clone())
         .severity(0.85)
@@ -58,7 +59,7 @@ fn trustor_propensity_modulates_betrayal() {
         .unwrap();
     high_sim.add_event(betrayal, betrayal_time);
 
-    let betrayal_low = EventBuilder::new(EventType::ExperienceBetrayalTrust)
+    let betrayal_low = EventBuilder::new(EventId::new("experience_betrayal_trust_2").unwrap(), EventType::ExperienceBetrayalTrust)
         .source(mentor2_id.clone())
         .target(clara_id.clone())
         .severity(0.85)
@@ -197,7 +198,7 @@ fn build_trust_history(sim: &mut Simulation, trustor: &EntityId, mentor: &Entity
 
     for (days_before, event_type, severity) in support_events {
         let event_time = betrayal_time - Duration::days(days_before);
-        let event = EventBuilder::new(event_type)
+        let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
             .source(mentor.clone())
             .target(trustor.clone())
             .severity(severity)
@@ -217,7 +218,7 @@ fn add_shared_life_events(sim: &mut Simulation, trustor: &EntityId, reference: T
 
     for (days_after_anchor, event_type, severity) in events {
         let event_time = reference + Duration::days(days_after_anchor);
-        let event = EventBuilder::new(event_type)
+        let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
             .target(trustor.clone())
             .severity(severity)
             .build()
@@ -235,7 +236,7 @@ fn add_repair_support(sim: &mut Simulation, trustor: &EntityId, mentor: &EntityI
 
     for (days_after, event_type, severity) in repair_events {
         let event_time = betrayal_time + Duration::days(days_after);
-        let event = EventBuilder::new(event_type)
+        let event = EventBuilder::new(EventId::new(format!("{}_{}", event_type.name(), sim.all_events().count() + 1)).unwrap(), event_type)
             .source(mentor.clone())
             .target(trustor.clone())
             .severity(severity)

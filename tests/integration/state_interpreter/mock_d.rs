@@ -2,6 +2,7 @@ use behaviorsim_rs::entity::EntityBuilder;
 use behaviorsim_rs::enums::Species;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::types::{EntityId, Timestamp};
+use behaviorsim_rs::enums::InterpretationKey;
 
 #[test]
 fn mock_d_computed_state_includes_interpretations() {
@@ -31,11 +32,11 @@ fn mock_d_computed_state_includes_interpretations() {
     let computed = handle.state_at(reference);
 
     assert_eq!(
-        computed.interpretations.get("valence").unwrap(),
+        computed.interpretations.get(&InterpretationKey::Valence).unwrap(),
         "feeling very positive"
     );
     assert_eq!(
-        computed.interpretations.get("stress").unwrap(),
+        computed.interpretations.get(&InterpretationKey::Stress).unwrap(),
         "experiencing severe stress"
     );
 

@@ -48,11 +48,12 @@
 //! - Query state at any timestamp via `state_at(timestamp)`
 //! - Each query computes fresh from declared data (no persistence)
 //!
-//! Internal methods like `advance()`, `regress_by()`, `apply_decay()`, and
-//! `reverse_decay()` are implementation details used by `state_at()` and
-//! should not be called directly by consumers.
+//! Decay is not a public method on any state type: `state_at()` applies it
+//! internally on the species clock.
 
 pub mod context;
+#[doc(hidden)]
+pub mod diagnostics;
 pub mod entity;
 pub mod enums;
 pub mod event;
@@ -70,9 +71,8 @@ pub use entity::{AffectiveState, Entity, EntityBuildError, EntityBuilder, Physio
 pub use enums::{
     ActionStakes, AlertSeverity, AlertTrigger, ApparentGender, ApparentRace, Attribution,
     AttributionStability, BirthEra, ChronosystemPath, ContextPath, Direction, DirectionalPath,
-    DispositionPath,
-    EducationPath, Emotion, EventPayload, EventType, ExosystemPath, FamilyPath, HealthcarePath,
-    HexacoPath, HistoricalEventType, HistoricalScope, InteractionTopic, LifeDomain, LifeStage,
+    DispositionPath, EducationPath, EfficacyDomain, Emotion, EventPayload, EventType, ExosystemPath, FamilyPath, HealthcarePath,
+    HexacoPath, HistoricalEventType, HistoricalScope, InteractionTopic, InterpretationKey, LifeDomain, LifeStage,
     LossType, MacrosystemPath, MentalHealthPath, MicrosystemPath, MoodPath, NeedsPath,
     NeighborhoodPath, PersonCharacteristicsPath, PersonalityProfile, PolicyArea, RealizationType,
     RelPath, RelationshipSchema, ReligiousPath, ReversibilityError, ReversibilityResult, SharedPath,
@@ -82,8 +82,9 @@ pub use enums::{
 
 // Re-export context types at crate root
 pub use context::{
-    passes_proximal_process_gate, ChronosystemContext, CohortEffects, CriticalPeriod,
-    CulturalOrientation, EcologicalContext, EducationContext, ExosystemContext, FamilyContext,
+    passes_proximal_process_gate, ChronosystemContext, CohortEffects, ContextChange,
+    CriticalPeriod, CulturalOrientation, EcologicalContext, EducationContext, ExosystemContext,
+    FamilyContext,
     FamilyRole, HealthcareContext, HistoricalPeriod, InstitutionalStructure, InteractionProfile,
     MacrosystemConstraintSet, MacrosystemContext, MesosystemCache, MesosystemLinkage, Microsystem,
     MicrosystemType, NeighborhoodContext, NonNormativeEvent, NormativeTransition,
@@ -107,6 +108,7 @@ pub use state::{
     age_plasticity, apply_formative_modifiers, combined_plasticity, cumulative_in_direction,
     effective_base_at, saturation_factor, sensitive_period_modifier, species_plasticity_modifier,
     stability_coefficient, trait_modifier, BaseShiftRecord, Disposition, EntityModelConfig, Hexaco,
+    PersonalityShiftTally,
     is_ac_present, DemandCharacteristics, IndividualState, ITSRiskLevel, MentalHealth, Mood, Needs,
     PersonCharacteristics, SocialCognition, StateValue, AC_PRESENCE_THRESHOLD, CUMULATIVE_CAP,
     HOPELESSNESS_THRESHOLD, MAX_SINGLE_EVENT_SHIFT, PB_PRESENT_THRESHOLD, SATURATION_CONSTANT,

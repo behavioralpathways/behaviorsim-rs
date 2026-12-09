@@ -9,7 +9,7 @@ Complete API documentation for the behavioral-pathways computation library.
 The system is a **declarative computation library**. Consumers:
 1. Create a simulation with a reference date
 2. Add entities with known anchor states at specific timestamps
-3. Add events and relationships at specific timestamps
+3. Add events, relationships and context changes at specific timestamps
 4. Query state at any timestamp (system computes on-demand)
 
 ```
@@ -17,7 +17,9 @@ sim = Simulation(reference_date: "2024-01-01")
 sim.add_entity(entity, timestamp)
 sim.add_event(event, timestamp)
 sim.add_relationship(a, b, type, timestamp)
+sim.add_context_change(entity_id, change, timestamp)
 state = sim.entity(id).state_at(timestamp)
+context = sim.entity(id).context_at(timestamp)
 ```
 
 ---
@@ -31,11 +33,50 @@ state = sim.entity(id).state_at(timestamp)
 | `sim.add_entity(entity, timestamp)` | Add entity with anchor state at timestamp |
 | `sim.add_event(event, timestamp)` | Add event at absolute timestamp |
 | `sim.add_relationship(a, b, schema, timestamp)` | Create relationship at timestamp |
+| `sim.add_context_change(entity_id, change, timestamp)` | The person's surroundings change at this time (see Context Over Time) |
 | `sim.entity(id)` | Get entity query handle |
 | `sim.entity(id).state_at(timestamp)` | Core API - compute state at any timestamp |
+| `sim.entity(id).context_at(timestamp)` | The person's surroundings at any timestamp |
 | `sim.entities()` | Iterate all entities |
 | `sim.relationships_for(entity_id)` | Get relationships involving entity |
-| `SimulationBuilder` | Fluent construction |
+| `SimulationBuilder` | Fluent construction; `.add_context_change(entity_id, change, timestamp)` fails the build if the entity is unknown |
+
+### ComputedState (what `state_at` returns)
+
+| Item | Notes |
+|------|-------|
+| `state.individual_state()` | The person's state at the queried time (base, acute and chronic deltas, HEXACO) |
+| `state.get_effective(StatePath)` | One value at the queried time |
+| `state.age_at_timestamp()`, `state.life_stage()` | Age and life stage then |
+| `state.alerts()` | Threshold and spiral alerts |
+| `state.regression_quality()` | `Exact` or `Approximate` (only dimensions with a half-life of at least a day, or none, count) |
+| `state.regression_quality_by_dimension()` | Quality of every stored dimension and every HEXACO trait |
+| `state.memories()` | Memories that exist at the queried time (see Memory) |
+| `state.delta_summary` | Plain-English deviations from the person's **own base at that time** |
+| `state.into_starting_entity()` | Turns the result into a new starting `Entity` (see below) |
+
+Every decay in `state_at` runs on the species clock: elapsed real time × `Species::time_scale()` (80 / lifespan in
+years; humans 1.0, a dog about 6.7). The 80 / lifespan scale is a model choice, not a research finding. A dog's deltas halve in `half_life / 6.7` of real time.
+
+**A result as a new starting snapshot.** `state_at(T).into_starting_entity()` gives an `Entity` to pass to
+`add_entity(entity, T)` in a new simulation. It is a new truth statement at T. It carries the entity's id, species
+and birth date; the individual state at T; `context_at(T)` as its own context; the memories at T; and the
+personality shift tally at T. Its age is the age at T. Model configuration is the species default.
+
+```rust
+let rosa_at_t = sim.entity(&rosa_id).unwrap().state_at(t);
+let mut fresh = Simulation::new(t);
+fresh.add_entity(rosa_at_t.into_starting_entity(), t);
+fresh.add_relationship(rosa_id.clone(), colleague_id, RelationshipSchema::Peer, t); // re-add relationships
+// fresh.entity(&rosa_id).unwrap().state_at(t) matches the original at T.
+```
+
+Contracts for the new simulation:
+- **Do not re-declare events at or before T.** Their effects and their memories are already in the entity.
+- Relationships, context changes and other entities live in the simulation, not the entity. Re-add what you need.
+- Later answers can differ from the old simulation: context and memory priming restart at the new anchor, and the
+  shift tally is whatever the entity carries. To start from 0 ("no prior shifts"), build a new entity with
+  `EntityBuilder` instead.
 
 ---
 
@@ -56,6 +97,7 @@ state = sim.entity(id).state_at(timestamp)
 | `entity.apply_delta(StatePath, f64)` | Apply delta to state |
 | `entity.anchor_state` | The ONE known state for this entity |
 | `entity.anchor_timestamp` | When the anchor state was known |
+| `entity.personality_shift_tally()` | Formative personality shift already taken, per trait and direction. Default is 0, which means "no prior shifts" |
 
 ### EntityBuilder
 
@@ -78,6 +120,7 @@ Fluent builder for constructing entities with full state initialization.
 | `.social_cognition(SocialCognition)` | Set interpersonal beliefs (loneliness, caring, liability bases) |
 | `.disposition(Disposition)` | Set behavioral tendencies (empathy, aggression bases) |
 | `.with_context(EcologicalContext)` | Set ecological context |
+| `.personality_shift_tally(PersonalityShiftTally)` | Optional: formative shift already taken before the snapshot (saturates later shifts). Default is 0, which means "no prior shifts" |
 | `.build()` | Build entity, returns `Result<Entity, EntityBuildError>` |
 
 **Example - Full state initialization from persisted data:**
@@ -227,10 +270,23 @@ use behaviorsim_rs::state::effective_base_at;
 
 let effective = effective_base_at(
     anchor_value,        // Original personality value
-    &shift_records,      // Vec of BaseShiftRecord
+    &shift_records,      // Vec of BaseShiftRecord, in time order
     query_timestamp,     // When to compute
 );
 ```
+
+Shifts apply one at a time in time order, and the trait is clamped to -1.0..=1.0 **after each one**. A trait pushed
+to the limit stays there; a later shift the other way starts from the limit.
+
+#### PersonalityShiftTally
+
+| Item | Notes |
+|------|-------|
+| `PersonalityShiftTally::new()` | Empty tally (every total 0) |
+| `tally.record_shift(HexacoPath, applied_shift)` | Adds the shift's size to the upward (positive) or downward total |
+| `tally.upward_total(HexacoPath)`, `tally.downward_total(HexacoPath)` | Totals so far (never negative) |
+
+The saturation input for diminishing returns. Optional on an entity; default empty.
 
 ---
 
@@ -364,7 +420,8 @@ Situational factors that modify trust computation.
 
 | Method | Notes |
 |--------|-------|
-| `EventBuilder::new(event_type)` | Create builder for event type |
+| `EventBuilder::new(event_id, event_type)` | Create builder. The caller supplies the `EventId`; the library never invents one |
+| `EventBuilder::custom(event_id, spec)` | Create builder from a custom `EventSpec` |
 | `.source(entity_id)` | Set source entity |
 | `.target(entity_id)` | Set target entity |
 | `.severity(f64)` | Set severity (0.0-1.0) |
@@ -383,7 +440,7 @@ Events can permanently alter personality traits via the long-term pathway. This 
 **Usage:**
 
 ```rust
-let event = EventBuilder::new(EventType::Violence)
+let event = EventBuilder::new(EventId::new("evt_assault")?, EventType::Violence)
     .target(entity_id)
     .severity(0.9)
     .with_base_shift(HexacoPath::Neuroticism, 0.25)      // Increase emotional reactivity
@@ -405,6 +462,16 @@ let event = EventBuilder::new(EventType::Violence)
 ```
 applied = requested * age_plasticity * (1 - trait_stability) * sensitive_period * saturation
 ```
+
+**Personality over time (`state_at`):**
+- After the anchor: each declared shift applies in time order, and the trait is clamped after each one.
+  Saturation reads the anchor entity's `personality_shift_tally` (empty by default), plus every shift applied after
+  the anchor so far. The tally is never worked out by subtracting.
+- Before the anchor: shifts of events between the query and the anchor are undone, latest first, each computed with
+  the anchor's tally and clamped after each step. Undoing is not exact, so that trait is `Approximate` in
+  `regression_quality_by_dimension()`, and the overall quality is `Approximate`.
+- Each event is read with the personality the person has just before it (earlier shifts in, its own and later ones
+  out). This changes how strongly it is felt and remembered (salience), not its declared effect sizes.
 
 ### ITS Pathway Mapping
 
@@ -476,7 +543,7 @@ Internal functions used by the system to process events. Not part of the consume
 
 | Item | Notes |
 |------|-------|
-| `MemoryEntry` | Episodic memory with salience, emotional snapshot |
+| `MemoryEntry` | Episodic memory with salience, emotional snapshot. `MemoryEntry::new(memory_id, timestamp, summary)` takes a caller-supplied `MemoryId`; memories the simulation forms from an event get an ID derived from that event's ID |
 | `MemoryLayers` | Immediate, Short-term, Long-term, Legacy |
 | `MemoryLayer` enum | Layer selection |
 | `EmotionalSnapshot` | Frozen PAD at memory formation |
@@ -488,10 +555,29 @@ Internal functions used by the system to process events. Not part of the consume
 | Item | Notes |
 |------|-------|
 | `entity.create_memory(...)` | Store memory |
+| `state_at(t).memories()` | Memories that exist at time `t` (replaces the removed `memories_at`) |
 | `entity.retrieve_memories(query)` | Query by tag, salience, mood |
 | `RetrievalQuery` | Query builder |
 | `layers.retrieve_by_salience(threshold)` | Salience-based retrieval |
 | `layers.retrieve_mood_congruent(mood, min)` | Mood-congruent retrieval |
+
+### Memories over time (`state_at(t).memories()`)
+
+- The anchor entity's own memories formed by the person's age at `t`.
+- One memory for **every declared event at or before `t`**, on either side of the anchor, named `mem_<event id>` and
+  dated at the person's age at the event. It goes into the layer its salience picks (same rule and capacities as
+  `create_memory`).
+- After the anchor, the memory captures the full mood right after the event. At or before the anchor it captures
+  the declared mood (without the anchor's undeclared remainder, which is not known there).
+- These memories also prime mood (memory priming), from the time they form. Each memory pulls by its own strength
+  (valence × salience, more when it matches the mood). The pulls add up, not average, and the total levels off
+  smoothly at ±0.2 valence. Neutral memories do not water down a strong one.
+- A memory's pull fades with its salience: salience halves every `DEFAULT_SALIENCE_HALF_LIFE_DAYS` (30) days on the
+  species clock from when it formed. Legacy memories (salience 0.7 or more) keep their salience for retrieval, but
+  their mood pull fades: negative pull halves every 2 years, positive every 5 years (fading affect bias; model
+  choice).
+- **Do not give the anchor entity memories that duplicate declared events.** The declared event already makes its
+  memory; a duplicate would be counted twice.
 
 ### Memory Consolidation (Internal)
 
@@ -532,6 +618,51 @@ Internal functions for memory layer transitions and decay. Not part of the consu
 | `entity.set_context(ContextPath, f64)` | Write context value |
 | `passes_proximal_process_gate(...)` | PPCT validation |
 
+### Context Over Time
+
+The entity's own context is true **at its anchor and after**. Dated changes after the anchor are laid on top of it.
+Before the anchor, nothing is known unless you declare it: earlier changes are laid on top of a neutral context (no settings, default culture).
+Nothing is required. With no changes, `context_at` gives the anchor context from the anchor on, and a neutral context before it. No call errors for missing context.
+
+| `ContextChange` | Meaning |
+|------|-------|
+| `SetValue { path, value }` | One value becomes this number (absolute, not a nudge). A path into a setting the person is not in does nothing. |
+| `EnterMicrosystem { id, microsystem }` | The person joins a setting (job, family, school). Same ID again replaces it. |
+| `LeaveMicrosystem { id }` | The person leaves a setting. Leaving one they are not in does nothing. |
+| `ChangeFamilyRole { id, role }` | The person's role in a family setting changes (for example, becomes a `Parent`). A setting the person is not in, or one that is not a family, does nothing. |
+
+Rules:
+- A change shows from its own timestamp on, never before.
+- The latest change on the same value wins. Changes at the same time apply in the order they were added.
+- A change at or before the anchor only shows in queries before the anchor. From the anchor on, the snapshot is the truth.
+- Relationships are not context changes. Use `sim.add_relationship` for those.
+- Context changes do not yet move `state_at` results (that comes with the context timeline in effects).
+
+```rust
+let hospital = MicrosystemId::new("st_marys")?;
+let workload = ContextPath::Microsystem(
+    hospital.clone(),
+    MicrosystemPath::Work(WorkPath::WorkloadStress),
+);
+
+sim.add_context_change(
+    maria_id.clone(),
+    ContextChange::EnterMicrosystem {
+        id: hospital.clone(),
+        microsystem: Microsystem::new_work(WorkContext::default()),
+    },
+    joined_date,
+);
+sim.add_context_change(
+    maria_id.clone(),
+    ContextChange::SetValue { path: workload.clone(), value: 0.85 },
+    staff_shortage_date,
+);
+sim.add_context_change(maria_id.clone(), ContextChange::LeaveMicrosystem { id: hospital }, left_date);
+
+let stress_then = sim.entity(&maria_id).unwrap().context_at(staff_shortage_date).get(&workload);
+```
+
 ### Context Effects (Internal)
 
 Internal functions that apply contextual influences to entity state. Not part of the consumer API.
@@ -567,7 +698,6 @@ Internal computation functions. Not part of the consumer API.
 
 | Item | Notes |
 |------|-------|
-| `apply_decay(state, duration, config)` | Decay deltas toward baseline |
 | `compute_its_factors(state)` | ITS aggregation with threshold gates |
 | `compute_thwarted_belongingness(social_cog)` | TB = (loneliness + (1 - caring)) / 2 |
 | `compute_perceived_burdensomeness(social_cog)` | PB = perceived_liability * self_hate |
@@ -682,7 +812,10 @@ Risk matrix alerts based on factor convergence.
 | `EventId` | Typed event identifier |
 | `RelationshipId` | Typed relationship identifier |
 | `MicrosystemId` | Typed context identifier |
-| `MemoryId` | Typed memory identifier |
+| `MemoryId` | Typed memory identifier (caller-supplied) |
+| `EfficacyDomain` enum | Work, Relationships, School, Health. Key for `with_self_efficacy(domain, value)` / `self_efficacy(domain)` (was a free string) |
+| `InterpretationKey` enum | Valence, Arousal, Dominance, Stress, Fatigue, Purpose, Loneliness, PerceivedReciprocalCaring, Depression. Key of an interpreted event's `interpretations()` map (was a free string) |
+| `BirthEra` enum | Crisis, Stability, Scarcity, Expansion. Replaces the free-text `era_name` |
 | `Species` enum | Human, Dog, Cat, Elephant, Chimpanzee, Dolphin, Horse, Crow, Mouse, Custom |
 | `LifeStage` enum | Infancy through Elderhood |
 | `LifeDomain` enum | Work, Academic, Social, Athletic, Creative, Financial, Health, Relationship |
@@ -697,6 +830,10 @@ Risk matrix alerts based on factor convergence.
 | `timestamp.add_duration(duration)` | Add duration to timestamp |
 
 ---
+
+### Diagnostics (not consumer API)
+
+`behavioral_pathways::diagnostics` (`state_at_on_grid`, `gate_flips`, `GridResolution`, `GateFlip`, `FlippedGate`) is hidden from the docs. It exists for the baseline harness in `examples/` to measure the monthly grid against a daily one. Do not depend on it.
 
 ## See Also
 

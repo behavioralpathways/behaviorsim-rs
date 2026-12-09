@@ -30,8 +30,8 @@ impl std::error::Error for EventBuildError {}
 ///
 #[derive(Debug, Clone)]
 pub struct EventBuilder {
+    id: EventId,
     event_type: EventType,
-    id: Option<EventId>,
     source: Option<EntityId>,
     target: Option<EntityId>,
     severity: f64,
@@ -48,12 +48,14 @@ impl EventBuilder {
     ///
     /// # Arguments
     ///
+    /// * `id` - Caller-supplied event ID; memories formed from this event
+    ///   get the ID `mem_<id>`, so it should be unique within a simulation
     /// * `event_type` - The type of event to build
     #[must_use]
-    pub fn new(event_type: EventType) -> Self {
+    pub fn new(id: EventId, event_type: EventType) -> Self {
         EventBuilder {
+            id,
             event_type,
-            id: None,
             source: None,
             target: None,
             severity: 0.5,
@@ -68,10 +70,10 @@ impl EventBuilder {
 
     /// Creates a builder for a custom event with explicit EventSpec.
     #[must_use]
-    pub fn custom(spec: EventSpec) -> Self {
+    pub fn custom(id: EventId, spec: EventSpec) -> Self {
         EventBuilder {
+            id,
             event_type: EventType::Custom,
-            id: None,
             source: None,
             target: None,
             severity: 1.0,
@@ -82,15 +84,6 @@ impl EventBuilder {
             base_shifts: Vec::new(),
             custom_spec: Some(spec),
         }
-    }
-
-    /// Sets a specific event ID (for testing or loading).
-    ///
-    /// If not set, an ID will be auto-generated.
-    #[must_use]
-    pub fn id(mut self, id: EventId) -> Self {
-        self.id = Some(id);
-        self
     }
 
     /// Sets the source entity (who caused the event).
@@ -171,11 +164,7 @@ impl EventBuilder {
     ///
     /// If no payload was set, defaults to `EventPayload::Empty`.
     pub fn build(self) -> Result<Event, EventBuildError> {
-        let mut event = if let Some(id) = self.id {
-            Event::with_id(id, self.event_type)
-        } else {
-            Event::new(self.event_type)
-        };
+        let mut event = Event::new(self.id, self.event_type);
 
         event.set_source(self.source);
         event.set_target(self.target);
@@ -202,9 +191,12 @@ mod tests {
 
     #[test]
     fn event_builder_minimal() {
-        let event = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .build()
+        .unwrap();
 
         assert_eq!(event.event_type(), EventType::ExperienceCombatMilitary);
         assert!(event.source().is_none());
@@ -223,8 +215,7 @@ mod tests {
         let context = MicrosystemId::new("work_001").unwrap();
         let custom_id = EventId::new("custom_evt").unwrap();
 
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .id(custom_id.clone())
+        let event = EventBuilder::new(custom_id.clone(), EventType::AchieveGoalMajor)
             .source(source.clone())
             .target(target.clone())
             .severity(0.9)
@@ -246,11 +237,14 @@ mod tests {
 
     #[test]
     fn event_builder_fluent_chain() {
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust)
-            .severity(0.7)
-            .timestamp(Duration::hours(24))
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .severity(0.7)
+        .timestamp(Duration::hours(24))
+        .build()
+        .unwrap();
 
         assert_eq!(event.event_type(), EventType::ExperienceBetrayalTrust);
         assert!((event.severity() - 0.7).abs() < f64::EPSILON);
@@ -258,29 +252,35 @@ mod tests {
 
     #[test]
     fn event_builder_severity_clamped() {
-        let event_high = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .severity(1.5)
-            .build()
-            .unwrap();
+        let event_high = EventBuilder::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .severity(1.5)
+        .build()
+        .unwrap();
         assert!((event_high.severity() - 1.0).abs() < f64::EPSILON);
 
-        let event_low = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .severity(-0.5)
-            .build()
-            .unwrap();
+        let event_low = EventBuilder::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .severity(-0.5)
+        .build()
+        .unwrap();
         assert!(event_low.severity().abs() < f64::EPSILON);
     }
 
     #[test]
-    fn event_builder_auto_generates_id() {
-        let event1 = EventBuilder::new(EventType::AchieveGoalMajor)
-            .build()
-            .unwrap();
-        let event2 = EventBuilder::new(EventType::AchieveGoalMajor)
-            .build()
-            .unwrap();
+    fn event_builder_keeps_caller_supplied_id() {
+        let event = EventBuilder::new(
+            EventId::new("graduation").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .build()
+        .unwrap();
 
-        assert_ne!(event1.id(), event2.id());
+        assert_eq!(event.id().as_str(), "graduation");
     }
 
     #[test]
@@ -294,7 +294,11 @@ mod tests {
 
     #[test]
     fn event_builder_clone() {
-        let builder = EventBuilder::new(EventType::ExperienceCombatMilitary).severity(0.8);
+        let builder = EventBuilder::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .severity(0.8);
 
         let cloned = builder.clone();
 
@@ -307,7 +311,10 @@ mod tests {
 
     #[test]
     fn event_builder_debug_format() {
-        let builder = EventBuilder::new(EventType::ExperienceCombatMilitary);
+        let builder = EventBuilder::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        );
         let debug = format!("{:?}", builder);
         assert!(debug.contains("EventBuilder"));
         assert!(debug.contains("ExperienceCombatMilitary"));
@@ -315,12 +322,15 @@ mod tests {
 
     #[test]
     fn event_builder_with_base_shift() {
-        let event = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .severity(0.9)
-            .with_base_shift(HexacoPath::Neuroticism, 0.25)
-            .with_base_shift(HexacoPath::Agreeableness, -0.15)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .severity(0.9)
+        .with_base_shift(HexacoPath::Neuroticism, 0.25)
+        .with_base_shift(HexacoPath::Agreeableness, -0.15)
+        .build()
+        .unwrap();
 
         assert!(event.has_base_shifts());
         assert_eq!(event.base_shifts().len(), 2);
@@ -330,19 +340,25 @@ mod tests {
 
     #[test]
     fn event_builder_no_base_shifts_by_default() {
-        let event = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .build()
+        .unwrap();
         assert!(!event.has_base_shifts());
     }
 
     #[test]
     fn event_builder_base_shift_clamps_values() {
-        let event = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .with_base_shift(HexacoPath::Openness, 2.0)
-            .with_base_shift(HexacoPath::Extraversion, -2.0)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .with_base_shift(HexacoPath::Openness, 2.0)
+        .with_base_shift(HexacoPath::Extraversion, -2.0)
+        .build()
+        .unwrap();
 
         assert!((event.base_shifts()[0].1 - 1.0).abs() < f32::EPSILON);
         assert!((event.base_shifts()[1].1 - (-1.0)).abs() < f32::EPSILON);
@@ -359,7 +375,10 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec).severity(0.7).build().unwrap();
+        let event = EventBuilder::custom(EventId::new("custom_event").unwrap(), custom_spec)
+            .severity(0.7)
+            .build()
+            .unwrap();
 
         assert_eq!(event.event_type(), EventType::Custom);
         let spec = event.spec();

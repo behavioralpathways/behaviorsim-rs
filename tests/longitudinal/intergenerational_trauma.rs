@@ -15,6 +15,7 @@ use behaviorsim_rs::enums::{
 use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 #[test]
 fn intergenerational_trauma() {
@@ -110,7 +111,7 @@ fn intergenerational_trauma() {
 
     // 1970: Frank experiences combat in Vietnam
     let combat_time = reference + Duration::days(30);
-    let combat_event = EventBuilder::new(EventType::ExperienceCombatMilitary)
+    let combat_event = EventBuilder::new(EventId::new("experience_combat_military_1").unwrap(), EventType::ExperienceCombatMilitary)
         .target(frank_id.clone())
         .severity(0.9)
         .timestamp(Duration::days(30))
@@ -203,7 +204,7 @@ fn intergenerational_trauma() {
         let conflict_time = reference + Duration::years(8) + Duration::years(year_offset);
 
         // Family conflict event targeting all family members
-        let conflict_frank = EventBuilder::new(EventType::ExperienceConflictFamily)
+        let conflict_frank = EventBuilder::new(EventId::new(format!("experience_conflict_family_1_{year_offset}")).unwrap(), EventType::ExperienceConflictFamily)
             .target(frank_id.clone())
             .severity(0.7)
             .timestamp(Duration::zero())
@@ -211,7 +212,7 @@ fn intergenerational_trauma() {
             .unwrap();
         sim.add_event(conflict_frank, conflict_time);
 
-        let conflict_mary = EventBuilder::new(EventType::ExperienceConflictFamily)
+        let conflict_mary = EventBuilder::new(EventId::new(format!("experience_conflict_family_2_{year_offset}")).unwrap(), EventType::ExperienceConflictFamily)
             .target(mary_id.clone())
             .severity(0.8)
             .timestamp(Duration::zero())
@@ -219,7 +220,7 @@ fn intergenerational_trauma() {
             .unwrap();
         sim.add_event(conflict_mary, conflict_time);
 
-        let conflict_david = EventBuilder::new(EventType::ExperienceConflictFamily)
+        let conflict_david = EventBuilder::new(EventId::new(format!("experience_conflict_family_3_{year_offset}")).unwrap(), EventType::ExperienceConflictFamily)
             .target(david_id.clone())
             .severity(0.7)
             .timestamp(Duration::zero())
@@ -227,7 +228,7 @@ fn intergenerational_trauma() {
             .unwrap();
         sim.add_event(conflict_david, conflict_time);
 
-        let conflict_susan = EventBuilder::new(EventType::ExperienceConflictFamily)
+        let conflict_susan = EventBuilder::new(EventId::new(format!("experience_conflict_family_4_{year_offset}")).unwrap(), EventType::ExperienceConflictFamily)
             .target(susan_id.clone())
             .severity(0.7)
             .timestamp(Duration::zero())
@@ -387,7 +388,7 @@ fn intergenerational_trauma() {
     for year_offset in 0..5 {
         let conflict_time = reference + Duration::years(35) + Duration::years(year_offset);
 
-        let conflict_david = EventBuilder::new(EventType::ExperienceConflictFamily)
+        let conflict_david = EventBuilder::new(EventId::new(format!("experience_conflict_family_5_{year_offset}")).unwrap(), EventType::ExperienceConflictFamily)
             .target(david_id.clone())
             .severity(0.6)
             .timestamp(Duration::zero())
@@ -395,7 +396,7 @@ fn intergenerational_trauma() {
             .unwrap();
         sim.add_event(conflict_david, conflict_time);
 
-        let conflict_karen = EventBuilder::new(EventType::ExperienceConflictFamily)
+        let conflict_karen = EventBuilder::new(EventId::new(format!("experience_conflict_family_6_{year_offset}")).unwrap(), EventType::ExperienceConflictFamily)
             .target(karen_id.clone())
             .severity(0.7)
             .timestamp(Duration::zero())
@@ -403,7 +404,7 @@ fn intergenerational_trauma() {
             .unwrap();
         sim.add_event(conflict_karen, conflict_time);
 
-        let conflict_jake = EventBuilder::new(EventType::ExperienceConflictFamily)
+        let conflict_jake = EventBuilder::new(EventId::new(format!("experience_conflict_family_7_{year_offset}")).unwrap(), EventType::ExperienceConflictFamily)
             .target(jake_id.clone())
             .severity(0.6)
             .timestamp(Duration::zero())
@@ -416,7 +417,7 @@ fn intergenerational_trauma() {
     for year_offset in 0..5 {
         let conflict_time = reference + Duration::years(35) + Duration::years(year_offset);
 
-        let conflict_susan = EventBuilder::new(EventType::ExperienceConflictInterpersonal)
+        let conflict_susan = EventBuilder::new(EventId::new(format!("experience_conflict_interpersonal_1_{year_offset}")).unwrap(), EventType::ExperienceConflictInterpersonal)
             .target(susan_id.clone())
             .severity(0.6)
             .timestamp(Duration::zero())
@@ -424,7 +425,7 @@ fn intergenerational_trauma() {
             .unwrap();
         sim.add_event(conflict_susan, conflict_time);
 
-        let conflict_emma = EventBuilder::new(EventType::ExperienceConflictFamily)
+        let conflict_emma = EventBuilder::new(EventId::new(format!("experience_conflict_family_8_{year_offset}")).unwrap(), EventType::ExperienceConflictFamily)
             .target(emma_id.clone())
             .severity(0.5)
             .timestamp(Duration::zero())
@@ -432,7 +433,7 @@ fn intergenerational_trauma() {
             .unwrap();
         sim.add_event(conflict_emma, conflict_time);
 
-        let rejection_emma = EventBuilder::new(EventType::ExperienceRejectionFamily)
+        let rejection_emma = EventBuilder::new(EventId::new(format!("experience_rejection_family_1_{year_offset}")).unwrap(), EventType::ExperienceRejectionFamily)
             .target(emma_id.clone())
             .severity(0.6)
             .timestamp(Duration::zero())

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Apparent gender presentation as perceived by others.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum ApparentGender {
     /// Perceived as female.
     Female,
@@ -12,30 +12,20 @@ pub enum ApparentGender {
     /// Perceived as non-binary or gender nonconforming.
     NonBinary,
     /// Not specified or not perceived.
+    #[default]
     Unknown,
 }
 
-impl Default for ApparentGender {
-    fn default() -> Self {
-        ApparentGender::Unknown
-    }
-}
-
 /// Apparent racialization as perceived by others.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum ApparentRace {
     /// Socially privileged majority status in the current context.
     Privileged,
     /// Socially marginalized status in the current context.
     Marginalized,
     /// Not specified or not perceived.
+    #[default]
     Unknown,
-}
-
-impl Default for ApparentRace {
-    fn default() -> Self {
-        ApparentRace::Unknown
-    }
 }
 
 /// Visible traits that can affect social responses.

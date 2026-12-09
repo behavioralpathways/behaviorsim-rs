@@ -3,6 +3,7 @@ use behaviorsim_rs::enums::Species;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::state::StateInterpreter;
 use behaviorsim_rs::types::{EntityId, Timestamp};
+use behaviorsim_rs::enums::InterpretationKey;
 
 fn create_entity_with_valence(valence_delta: f32) -> StateInterpreter {
     let reference = Timestamp::from_ymd_hms(2024, 1, 1, 0, 0, 0);
@@ -180,35 +181,35 @@ fn valence_all_branches() {
     assert_eq!(
         create_entity_with_valence(0.7)
             .interpretations()
-            .get("valence")
+            .get(&InterpretationKey::Valence)
             .unwrap(),
         "feeling very positive"
     );
     assert_eq!(
         create_entity_with_valence(0.3)
             .interpretations()
-            .get("valence")
+            .get(&InterpretationKey::Valence)
             .unwrap(),
         "feeling moderately positive"
     );
     assert_eq!(
         create_entity_with_valence(0.0)
             .interpretations()
-            .get("valence")
+            .get(&InterpretationKey::Valence)
             .unwrap(),
         "feeling neutral"
     );
     assert_eq!(
         create_entity_with_valence(-0.3)
             .interpretations()
-            .get("valence")
+            .get(&InterpretationKey::Valence)
             .unwrap(),
         "feeling moderately negative"
     );
     assert_eq!(
         create_entity_with_valence(-0.7)
             .interpretations()
-            .get("valence")
+            .get(&InterpretationKey::Valence)
             .unwrap(),
         "feeling very negative"
     );
@@ -219,35 +220,35 @@ fn arousal_all_branches() {
     assert_eq!(
         create_entity_with_arousal(0.7)
             .interpretations()
-            .get("arousal")
+            .get(&InterpretationKey::Arousal)
             .unwrap(),
         "highly energized"
     );
     assert_eq!(
         create_entity_with_arousal(0.3)
             .interpretations()
-            .get("arousal")
+            .get(&InterpretationKey::Arousal)
             .unwrap(),
         "moderately energized"
     );
     assert_eq!(
         create_entity_with_arousal(0.0)
             .interpretations()
-            .get("arousal")
+            .get(&InterpretationKey::Arousal)
             .unwrap(),
         "neutral energy level"
     );
     assert_eq!(
         create_entity_with_arousal(-0.3)
             .interpretations()
-            .get("arousal")
+            .get(&InterpretationKey::Arousal)
             .unwrap(),
         "low energy"
     );
     assert_eq!(
         create_entity_with_arousal(-0.7)
             .interpretations()
-            .get("arousal")
+            .get(&InterpretationKey::Arousal)
             .unwrap(),
         "very low energy"
     );
@@ -258,35 +259,35 @@ fn dominance_all_branches() {
     assert_eq!(
         create_entity_with_dominance(0.7)
             .interpretations()
-            .get("dominance")
+            .get(&InterpretationKey::Dominance)
             .unwrap(),
         "feeling very in control"
     );
     assert_eq!(
         create_entity_with_dominance(0.3)
             .interpretations()
-            .get("dominance")
+            .get(&InterpretationKey::Dominance)
             .unwrap(),
         "feeling somewhat in control"
     );
     assert_eq!(
         create_entity_with_dominance(0.0)
             .interpretations()
-            .get("dominance")
+            .get(&InterpretationKey::Dominance)
             .unwrap(),
         "feeling neutral control"
     );
     assert_eq!(
         create_entity_with_dominance(-0.3)
             .interpretations()
-            .get("dominance")
+            .get(&InterpretationKey::Dominance)
             .unwrap(),
         "feeling somewhat out of control"
     );
     assert_eq!(
         create_entity_with_dominance(-0.7)
             .interpretations()
-            .get("dominance")
+            .get(&InterpretationKey::Dominance)
             .unwrap(),
         "feeling very out of control"
     );
@@ -297,28 +298,28 @@ fn stress_all_branches() {
     assert_eq!(
         create_entity_with_stress(0.6)
             .interpretations()
-            .get("stress")
+            .get(&InterpretationKey::Stress)
             .unwrap(),
         "experiencing severe stress"
     );
     assert_eq!(
         create_entity_with_stress(0.4)
             .interpretations()
-            .get("stress")
+            .get(&InterpretationKey::Stress)
             .unwrap(),
         "experiencing elevated stress"
     );
     assert_eq!(
         create_entity_with_stress(0.1)
             .interpretations()
-            .get("stress")
+            .get(&InterpretationKey::Stress)
             .unwrap(),
         "experiencing mild stress"
     );
     assert_eq!(
         create_entity_with_stress(-0.2)
             .interpretations()
-            .get("stress")
+            .get(&InterpretationKey::Stress)
             .unwrap(),
         "feeling calm"
     );
@@ -329,28 +330,28 @@ fn fatigue_all_branches() {
     assert_eq!(
         create_entity_with_fatigue(0.6)
             .interpretations()
-            .get("fatigue")
+            .get(&InterpretationKey::Fatigue)
             .unwrap(),
         "extremely fatigued"
     );
     assert_eq!(
         create_entity_with_fatigue(0.4)
             .interpretations()
-            .get("fatigue")
+            .get(&InterpretationKey::Fatigue)
             .unwrap(),
         "moderately fatigued"
     );
     assert_eq!(
         create_entity_with_fatigue(0.1)
             .interpretations()
-            .get("fatigue")
+            .get(&InterpretationKey::Fatigue)
             .unwrap(),
         "mildly fatigued"
     );
     assert_eq!(
         create_entity_with_fatigue(-0.2)
             .interpretations()
-            .get("fatigue")
+            .get(&InterpretationKey::Fatigue)
             .unwrap(),
         "well-rested"
     );
@@ -361,28 +362,28 @@ fn purpose_all_branches() {
     assert_eq!(
         create_entity_with_purpose(0.1)
             .interpretations()
-            .get("purpose")
+            .get(&InterpretationKey::Purpose)
             .unwrap(),
         "has strong sense of purpose"
     );
     assert_eq!(
         create_entity_with_purpose(-0.1)
             .interpretations()
-            .get("purpose")
+            .get(&InterpretationKey::Purpose)
             .unwrap(),
         "has moderate sense of purpose"
     );
     assert_eq!(
         create_entity_with_purpose(-0.4)
             .interpretations()
-            .get("purpose")
+            .get(&InterpretationKey::Purpose)
             .unwrap(),
         "has weak sense of purpose"
     );
     assert_eq!(
         create_entity_with_purpose(-0.7)
             .interpretations()
-            .get("purpose")
+            .get(&InterpretationKey::Purpose)
             .unwrap(),
         "lacks sense of purpose"
     );
@@ -393,28 +394,28 @@ fn loneliness_all_branches() {
     assert_eq!(
         create_entity_with_loneliness(0.6)
             .interpretations()
-            .get("loneliness")
+            .get(&InterpretationKey::Loneliness)
             .unwrap(),
         "feeling very lonely"
     );
     assert_eq!(
         create_entity_with_loneliness(0.4)
             .interpretations()
-            .get("loneliness")
+            .get(&InterpretationKey::Loneliness)
             .unwrap(),
         "feeling moderately lonely"
     );
     assert_eq!(
         create_entity_with_loneliness(0.1)
             .interpretations()
-            .get("loneliness")
+            .get(&InterpretationKey::Loneliness)
             .unwrap(),
         "feeling mildly lonely"
     );
     assert_eq!(
         create_entity_with_loneliness(-0.2)
             .interpretations()
-            .get("loneliness")
+            .get(&InterpretationKey::Loneliness)
             .unwrap(),
         "feeling well-connected"
     );
@@ -425,28 +426,28 @@ fn perceived_reciprocal_caring_all_branches() {
     assert_eq!(
         create_entity_with_prc(0.2)
             .interpretations()
-            .get("perceived_reciprocal_caring")
+            .get(&InterpretationKey::PerceivedReciprocalCaring)
             .unwrap(),
         "feels deeply cared for by others"
     );
     assert_eq!(
         create_entity_with_prc(0.0)
             .interpretations()
-            .get("perceived_reciprocal_caring")
+            .get(&InterpretationKey::PerceivedReciprocalCaring)
             .unwrap(),
         "feels moderately cared for by others"
     );
     assert_eq!(
         create_entity_with_prc(-0.3)
             .interpretations()
-            .get("perceived_reciprocal_caring")
+            .get(&InterpretationKey::PerceivedReciprocalCaring)
             .unwrap(),
         "feels somewhat cared for by others"
     );
     assert_eq!(
         create_entity_with_prc(-0.6)
             .interpretations()
-            .get("perceived_reciprocal_caring")
+            .get(&InterpretationKey::PerceivedReciprocalCaring)
             .unwrap(),
         "feels uncared for by others"
     );
@@ -457,28 +458,28 @@ fn depression_all_branches() {
     assert_eq!(
         create_entity_with_depression(0.7)
             .interpretations()
-            .get("depression")
+            .get(&InterpretationKey::Depression)
             .unwrap(),
         "experiencing severe depression"
     );
     assert_eq!(
         create_entity_with_depression(0.5)
             .interpretations()
-            .get("depression")
+            .get(&InterpretationKey::Depression)
             .unwrap(),
         "experiencing moderate depression"
     );
     assert_eq!(
         create_entity_with_depression(0.2)
             .interpretations()
-            .get("depression")
+            .get(&InterpretationKey::Depression)
             .unwrap(),
         "experiencing mild depression"
     );
     assert_eq!(
         create_entity_with_depression(0.0)
             .interpretations()
-            .get("depression")
+            .get(&InterpretationKey::Depression)
             .unwrap(),
         "not depressed"
     );

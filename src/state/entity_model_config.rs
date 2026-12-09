@@ -18,10 +18,6 @@ pub struct EntityModelConfig {
     /// Whether mental health (ITS) tracking is enabled.
     mental_health_enabled: bool,
 
-    /// Time scale for psychological processing.
-    /// 1.0 = human baseline, higher = faster subjective time.
-    time_scale: f32,
-
     /// Minimum interaction frequency required for proximal process effects.
     /// Effects are blocked when frequency is below this threshold.
     /// Default: 0.3
@@ -49,7 +45,6 @@ impl EntityModelConfig {
         EntityModelConfig {
             personality_enabled: false,
             mental_health_enabled: false,
-            time_scale: 1.0,
             proximal_process_frequency_threshold: DEFAULT_PROXIMAL_FREQUENCY_THRESHOLD,
             proximal_process_complexity_threshold: DEFAULT_PROXIMAL_COMPLEXITY_THRESHOLD,
         }
@@ -64,7 +59,6 @@ impl EntityModelConfig {
         EntityModelConfig {
             personality_enabled: true,
             mental_health_enabled: true,
-            time_scale: 1.0,
             proximal_process_frequency_threshold: DEFAULT_PROXIMAL_FREQUENCY_THRESHOLD,
             proximal_process_complexity_threshold: DEFAULT_PROXIMAL_COMPLEXITY_THRESHOLD,
         }
@@ -102,7 +96,6 @@ impl EntityModelConfig {
         EntityModelConfig {
             personality_enabled: true,
             mental_health_enabled: false,
-            time_scale: 1.0,
             proximal_process_frequency_threshold: DEFAULT_PROXIMAL_FREQUENCY_THRESHOLD,
             proximal_process_complexity_threshold: DEFAULT_PROXIMAL_COMPLEXITY_THRESHOLD,
         }
@@ -116,7 +109,6 @@ impl EntityModelConfig {
         EntityModelConfig {
             personality_enabled: true,
             mental_health_enabled: false,
-            time_scale: 1.0,
             proximal_process_frequency_threshold: DEFAULT_PROXIMAL_FREQUENCY_THRESHOLD,
             proximal_process_complexity_threshold: DEFAULT_PROXIMAL_COMPLEXITY_THRESHOLD,
         }
@@ -135,13 +127,6 @@ impl EntityModelConfig {
     #[must_use]
     pub fn with_mental_health_enabled(mut self, enabled: bool) -> Self {
         self.mental_health_enabled = enabled;
-        self
-    }
-
-    /// Sets the time scale for psychological processing.
-    #[must_use]
-    pub fn with_time_scale(mut self, scale: f32) -> Self {
-        self.time_scale = scale.max(0.01); // Minimum 0.01 to avoid division by zero
         self
     }
 
@@ -171,15 +156,6 @@ impl EntityModelConfig {
     #[must_use]
     pub fn mental_health_enabled(&self) -> bool {
         self.mental_health_enabled
-    }
-
-    /// Returns the time scale for psychological processing.
-    ///
-    /// Higher values mean faster subjective time (more psychological
-    /// change per unit of real time).
-    #[must_use]
-    pub fn time_scale(&self) -> f32 {
-        self.time_scale
     }
 
     /// Returns the proximal process frequency threshold.
@@ -219,11 +195,6 @@ impl EntityModelConfig {
         self.mental_health_enabled = enabled;
     }
 
-    /// Sets the time scale.
-    pub fn set_time_scale(&mut self, scale: f32) {
-        self.time_scale = scale.max(0.01);
-    }
-
     /// Sets the proximal process frequency threshold.
     pub fn set_proximal_frequency_threshold(&mut self, threshold: f64) {
         self.proximal_process_frequency_threshold = threshold.clamp(0.0, 1.0);
@@ -260,12 +231,6 @@ mod tests {
     }
 
     #[test]
-    fn human_default_has_time_scale_one() {
-        let config = EntityModelConfig::human_default();
-        assert!((config.time_scale() - 1.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
     fn animal_simple_lacks_mental_health() {
         let config = EntityModelConfig::animal_simple();
         assert!(!config.mental_health_enabled());
@@ -294,18 +259,6 @@ mod tests {
     }
 
     #[test]
-    fn with_time_scale_works() {
-        let config = EntityModelConfig::new().with_time_scale(6.7);
-        assert!((config.time_scale() - 6.7).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn time_scale_has_minimum() {
-        let config = EntityModelConfig::new().with_time_scale(-5.0);
-        assert!(config.time_scale() >= 0.01);
-    }
-
-    #[test]
     fn mutators_work() {
         let mut config = EntityModelConfig::new();
 
@@ -314,9 +267,6 @@ mod tests {
 
         config.set_mental_health_enabled(true);
         assert!(config.mental_health_enabled());
-
-        config.set_time_scale(2.0);
-        assert!((config.time_scale() - 2.0).abs() < f32::EPSILON);
     }
 
     #[test]

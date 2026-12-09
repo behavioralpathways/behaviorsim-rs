@@ -3,11 +3,12 @@
 use serde::{Deserialize, Serialize};
 
 /// Stakes level for an action that influences perceived risk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum ActionStakes {
     /// Low stakes decisions (minor consequences).
     Low,
     /// Medium stakes decisions (typical consequences).
+    #[default]
     Medium,
     /// High stakes decisions (serious consequences).
     High,
@@ -22,12 +23,6 @@ impl ActionStakes {
             ActionStakes::Medium => 1.0,
             ActionStakes::High => 2.0,
         }
-    }
-}
-
-impl Default for ActionStakes {
-    fn default() -> Self {
-        ActionStakes::Medium
     }
 }
 

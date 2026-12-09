@@ -8,6 +8,7 @@ use behaviorsim_rs::enums::{EventType, MoodPath, Species, StatePath};
 use behaviorsim_rs::event::EventBuilder;
 use behaviorsim_rs::simulation::Simulation;
 use behaviorsim_rs::types::{Duration, EntityId, Timestamp};
+use behaviorsim_rs::types::EventId;
 
 #[test]
 fn negative_events_create_memories_that_prime_mood() {
@@ -33,7 +34,7 @@ fn negative_events_create_memories_that_prime_mood() {
 
     // Add negative events
     let event1_time = reference + Duration::days(60);
-    let event1 = EventBuilder::new(EventType::ExperienceBetrayalTrust)
+    let event1 = EventBuilder::new(EventId::new("experience_betrayal_trust_1").unwrap(), EventType::ExperienceBetrayalTrust)
         .target(entity_id.clone())
         .severity(0.8)
         .build()
@@ -41,7 +42,7 @@ fn negative_events_create_memories_that_prime_mood() {
     sim.add_event(event1, event1_time);
 
     let event2_time = reference + Duration::days(180);
-    let event2 = EventBuilder::new(EventType::LosePersonDeath)
+    let event2 = EventBuilder::new(EventId::new("lose_person_death_1").unwrap(), EventType::LosePersonDeath)
         .target(entity_id.clone())
         .severity(0.9)
         .build()
@@ -82,7 +83,7 @@ fn trauma_events_create_high_salience_memories() {
 
     // Add high-severity trauma event
     let trauma_time = reference + Duration::days(30);
-    let trauma_event = EventBuilder::new(EventType::ExperienceCombatMilitary)
+    let trauma_event = EventBuilder::new(EventId::new("experience_combat_military_1").unwrap(), EventType::ExperienceCombatMilitary)
         .target(entity_id.clone())
         .severity(0.95)
         .build()
@@ -123,7 +124,7 @@ fn event_processing_creates_valid_state() {
 
     // Add an achievement event
     let event_time = reference + Duration::days(30);
-    let event = EventBuilder::new(EventType::AchieveGoalMajor)
+    let event = EventBuilder::new(EventId::new("achieve_goal_major_1").unwrap(), EventType::AchieveGoalMajor)
         .target(entity_id.clone())
         .severity(0.8)
         .build()

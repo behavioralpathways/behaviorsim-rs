@@ -277,12 +277,18 @@ mod tests {
     #[test]
     fn all_values_in_valid_range() {
         for profile in PersonalityProfile::all() {
-            assert!(profile.extraversion() >= 0.0 && profile.extraversion() <= 1.0);
-            assert!(profile.agreeableness() >= 0.0 && profile.agreeableness() <= 1.0);
-            assert!(profile.conscientiousness() >= 0.0 && profile.conscientiousness() <= 1.0);
-            assert!(profile.neuroticism() >= 0.0 && profile.neuroticism() <= 1.0);
-            assert!(profile.openness() >= 0.0 && profile.openness() <= 1.0);
-            assert!(profile.honesty_humility() >= 0.0 && profile.honesty_humility() <= 1.0);
+            assert!(profile.extraversion() >= 0.0);
+            assert!(profile.extraversion() <= 1.0);
+            assert!(profile.agreeableness() >= 0.0);
+            assert!(profile.agreeableness() <= 1.0);
+            assert!(profile.conscientiousness() >= 0.0);
+            assert!(profile.conscientiousness() <= 1.0);
+            assert!(profile.neuroticism() >= 0.0);
+            assert!(profile.neuroticism() <= 1.0);
+            assert!(profile.openness() >= 0.0);
+            assert!(profile.openness() <= 1.0);
+            assert!(profile.honesty_humility() >= 0.0);
+            assert!(profile.honesty_humility() <= 1.0);
         }
     }
 

@@ -103,12 +103,6 @@ impl AttachmentStyle {
 
     // Unified operations
 
-    /// Applies decay to attachment traits.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        self.anxiety.apply_decay(elapsed);
-        self.avoidance.apply_decay(elapsed);
-    }
-
     /// Resets attachment deltas.
     pub fn reset_deltas(&mut self) {
         self.anxiety.reset_delta();
@@ -141,18 +135,6 @@ mod tests {
 
         assert!((attachment.anxiety().base() - 0.6).abs() < f32::EPSILON);
         assert!((attachment.avoidance().base() - 0.4).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn apply_decay_reduces_deltas() {
-        let mut attachment = AttachmentStyle::new();
-        attachment.add_anxiety_delta(0.6);
-        attachment.add_avoidance_delta(0.6);
-
-        attachment.apply_decay(Duration::years(1));
-
-        assert!(attachment.anxiety().delta() < 0.6);
-        assert!(attachment.avoidance().delta() < 0.6);
     }
 
     #[test]

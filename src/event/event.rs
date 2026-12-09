@@ -6,14 +6,6 @@
 use crate::enums::{AttributionType, EventPayload, EventType, HexacoPath};
 use crate::event::event_spec::EventSpec;
 use crate::types::{Duration, EntityId, EventId, MicrosystemId};
-use uuid::Uuid;
-
-/// Generates a unique event ID using UUID v4.
-fn generate_event_id() -> EventId {
-    let uuid = Uuid::new_v4();
-    // Safe to unwrap because UUIDs are never empty
-    EventId::new(format!("evt_{uuid}")).unwrap()
-}
 
 /// An event that can affect entity state.
 ///
@@ -49,29 +41,11 @@ pub struct Event {
 }
 
 impl Event {
-    /// Creates a new event with the given type.
+    /// Creates a new event with the caller-supplied ID and type.
     ///
     /// This is an internal constructor. Use `EventBuilder` for public
     /// construction. Payload defaults to EventPayload::Empty.
-    pub(crate) fn new(event_type: EventType) -> Self {
-        Event {
-            id: generate_event_id(),
-            event_type,
-            source: None,
-            target: None,
-            severity: 0.5,
-            payload: EventPayload::Empty,
-            trust_attribution: None,
-            timestamp: Duration::zero(),
-            microsystem_context: None,
-            base_shifts: Vec::new(),
-            custom_spec: None,
-        }
-    }
-
-    /// Creates a new event with a specific ID (for testing/loading).
-    #[must_use]
-    pub fn with_id(id: EventId, event_type: EventType) -> Self {
+    pub(crate) fn new(id: EventId, event_type: EventType) -> Self {
         Event {
             id,
             event_type,
@@ -91,9 +65,9 @@ impl Event {
     ///
     /// Use this when you need event impacts that don't match any predefined type.
     #[must_use]
-    pub fn custom(spec: EventSpec) -> Self {
+    pub fn custom(id: EventId, spec: EventSpec) -> Self {
         Event {
-            id: generate_event_id(),
+            id,
             event_type: EventType::Custom,
             source: None,
             target: None,
@@ -244,13 +218,19 @@ mod tests {
 
     #[test]
     fn event_creation_with_type() {
-        let event = Event::new(EventType::EndRelationshipRomantic);
+        let event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::EndRelationshipRomantic,
+        );
         assert_eq!(event.event_type(), EventType::EndRelationshipRomantic);
     }
 
     #[test]
     fn event_source_target_specification() {
-        let mut event = Event::new(EventType::ExperienceBetrayalTrust);
+        let mut event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        );
         let source = EntityId::new("attacker").unwrap();
         let target = EntityId::new("victim").unwrap();
 
@@ -262,17 +242,18 @@ mod tests {
     }
 
     #[test]
-    fn event_id_auto_generated() {
-        let event1 = Event::new(EventType::AchieveGoalMajor);
-        let event2 = Event::new(EventType::AchieveGoalMajor);
-
-        assert_ne!(event1.id(), event2.id());
-        assert!(event1.id().as_str().starts_with("evt_"));
+    fn event_keeps_caller_supplied_id() {
+        let id = EventId::new("promotion_2024").unwrap();
+        let event = Event::new(id.clone(), EventType::AchieveGoalMajor);
+        assert_eq!(event.id(), &id);
     }
 
     #[test]
     fn event_set_id_overrides_existing_id() {
-        let mut event = Event::new(EventType::AchieveGoalMajor);
+        let mut event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::AchieveGoalMajor,
+        );
         let new_id = EventId::new("custom_event_override").unwrap();
 
         event.set_id(new_id.clone());
@@ -281,15 +262,11 @@ mod tests {
     }
 
     #[test]
-    fn event_with_id_sets_specific_id() {
-        let id = EventId::new("custom_event").unwrap();
-        let event = Event::with_id(id.clone(), EventType::AchieveGoalMajor);
-        assert_eq!(event.id(), &id);
-    }
-
-    #[test]
     fn event_severity_clamped() {
-        let mut event = Event::new(EventType::ExperienceCombatMilitary);
+        let mut event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        );
         event.set_severity(1.5);
         assert!((event.severity() - 1.0).abs() < f64::EPSILON);
 
@@ -299,7 +276,10 @@ mod tests {
 
     #[test]
     fn event_payload_access() {
-        let mut event = Event::new(EventType::ExperienceCombatMilitary);
+        let mut event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        );
         let payload = EventPayload::Violence {
             weapon: None,
             injury_severity: 0.5,
@@ -312,21 +292,30 @@ mod tests {
 
     #[test]
     fn event_empty_payload() {
-        let event = Event::new(EventType::ExperienceCombatMilitary);
+        let event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        );
         assert!(!event.has_payload_data());
         assert_eq!(event.payload(), &EventPayload::Empty);
     }
 
     #[test]
     fn event_timestamp_works() {
-        let mut event = Event::new(EventType::AchieveGoalMajor);
+        let mut event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::AchieveGoalMajor,
+        );
         event.set_timestamp(Duration::days(100));
         assert_eq!(event.timestamp().as_days(), 100);
     }
 
     #[test]
     fn event_microsystem_context_works() {
-        let mut event = Event::new(EventType::AchieveGoalMajor);
+        let mut event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::AchieveGoalMajor,
+        );
         let context = MicrosystemId::new("work_001").unwrap();
         event.set_microsystem_context(Some(context.clone()));
         assert_eq!(event.microsystem_context(), Some(&context));
@@ -334,7 +323,10 @@ mod tests {
 
     #[test]
     fn event_clone() {
-        let mut event = Event::new(EventType::ExperienceCombatMilitary);
+        let mut event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        );
         event.set_severity(0.8);
 
         let cloned = event.clone();
@@ -343,7 +335,10 @@ mod tests {
 
     #[test]
     fn event_debug_format() {
-        let event = Event::new(EventType::ExperienceCombatMilitary);
+        let event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        );
         let debug = format!("{:?}", event);
         assert!(debug.contains("Event"));
         assert!(debug.contains("ExperienceCombatMilitary"));
@@ -351,7 +346,10 @@ mod tests {
 
     #[test]
     fn event_default_values() {
-        let event = Event::new(EventType::AchieveGoalMajor);
+        let event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::AchieveGoalMajor,
+        );
 
         assert!(event.source().is_none());
         assert!(event.target().is_none());
@@ -363,14 +361,20 @@ mod tests {
 
     #[test]
     fn event_default_has_no_base_shifts() {
-        let event = Event::new(EventType::ExperienceCombatMilitary);
+        let event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        );
         assert!(!event.has_base_shifts());
         assert!(event.base_shifts().is_empty());
     }
 
     #[test]
     fn event_with_base_shifts() {
-        let mut event = Event::new(EventType::ExperienceCombatMilitary);
+        let mut event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        );
         event.set_base_shifts(vec![
             (HexacoPath::Neuroticism, 0.25),
             (HexacoPath::Agreeableness, -0.15),
@@ -384,7 +388,10 @@ mod tests {
 
     #[test]
     fn event_spec_returns_type_spec() {
-        let event = Event::new(EventType::EndRelationshipRomantic);
+        let event = Event::new(
+            EventId::new("test_event").unwrap(),
+            EventType::EndRelationshipRomantic,
+        );
         let spec = event.spec();
         assert!(spec.impact.valence < 0.0);
     }
@@ -400,7 +407,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = Event::custom(custom_spec);
+        let event = Event::custom(EventId::new("custom_event").unwrap(), custom_spec);
         assert_eq!(event.event_type(), EventType::Custom);
 
         let spec = event.spec();
@@ -410,7 +417,7 @@ mod tests {
     #[test]
     fn custom_event_has_default_severity_one() {
         let custom_spec = EventSpec::default();
-        let event = Event::custom(custom_spec);
+        let event = Event::custom(EventId::new("custom_event").unwrap(), custom_spec);
         assert!((event.severity() - 1.0).abs() < f64::EPSILON);
     }
 }

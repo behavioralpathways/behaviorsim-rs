@@ -12,6 +12,7 @@ use crate::enums::{
 };
 use crate::event::{compute_arousal_modulated_salience, AppliedDeltas, Event};
 use crate::relationship::{Relationship, TrustAntecedent, TrustContext, TrustDecision};
+use crate::state::Hexaco;
 use crate::types::{EventId, Timestamp};
 
 /// Interpretation of an event based on entity state and personality.
@@ -127,8 +128,18 @@ impl InterpretedEvent {
 /// An interpreted event with computed deltas for each state dimension
 #[must_use]
 pub(crate) fn interpret_event(event: &Event, entity: &Entity) -> InterpretedEvent {
-    // Get personality for modulation
-    let hexaco = entity.individual_state().hexaco();
+    interpret_event_with_traits(event, entity, entity.individual_state().hexaco())
+}
+
+/// [`interpret_event`] with the person's HEXACO traits as of the event time
+/// (`traits`) instead of the entity's own (anchor) traits.
+#[must_use]
+pub(crate) fn interpret_event_with_traits(
+    event: &Event,
+    entity: &Entity,
+    traits: &Hexaco,
+) -> InterpretedEvent {
+    let hexaco = traits;
     let emotionality = hexaco.emotionality();
     let honesty_humility = hexaco.honesty_humility();
 
@@ -347,7 +358,10 @@ fn apply_permanent_deltas(deltas: &AppliedDeltas, entity: &mut Entity) {
         state.mood_mut().shift_dominance_base(p.dominance);
     }
     if p.loneliness.abs() > f32::EPSILON {
-        state.social_cognition_mut().loneliness_mut().shift_base(p.loneliness);
+        state
+            .social_cognition_mut()
+            .loneliness_mut()
+            .shift_base(p.loneliness);
     }
     if p.prc.abs() > f32::EPSILON {
         state
@@ -382,7 +396,9 @@ fn apply_permanent_deltas(deltas: &AppliedDeltas, entity: &mut Entity) {
             .shift_interpersonal_hopelessness_base(p.interpersonal_hopelessness);
     }
     if p.self_worth.abs() > f32::EPSILON {
-        state.mental_health_mut().shift_self_worth_base(p.self_worth);
+        state
+            .mental_health_mut()
+            .shift_self_worth_base(p.self_worth);
     }
     if p.stress.abs() > f32::EPSILON {
         state.needs_mut().stress_mut().shift_base(p.stress);
@@ -391,7 +407,10 @@ fn apply_permanent_deltas(deltas: &AppliedDeltas, entity: &mut Entity) {
         state.needs_mut().fatigue_mut().shift_base(p.fatigue);
     }
     if p.grievance.abs() > f32::EPSILON {
-        state.disposition_mut().grievance_mut().shift_base(p.grievance);
+        state
+            .disposition_mut()
+            .grievance_mut()
+            .shift_base(p.grievance);
     }
 }
 
@@ -411,7 +430,9 @@ fn apply_acute_deltas(deltas: &AppliedDeltas, entity: &mut Entity) {
         state.mood_mut().add_dominance_delta(a.dominance);
     }
     if a.loneliness.abs() > f32::EPSILON {
-        state.social_cognition_mut().add_loneliness_delta(a.loneliness);
+        state
+            .social_cognition_mut()
+            .add_loneliness_delta(a.loneliness);
     }
     if a.prc.abs() > f32::EPSILON {
         state
@@ -424,7 +445,9 @@ fn apply_acute_deltas(deltas: &AppliedDeltas, entity: &mut Entity) {
             .add_perceived_liability_delta(a.perceived_liability);
     }
     if a.self_hate.abs() > f32::EPSILON {
-        state.social_cognition_mut().add_self_hate_delta(a.self_hate);
+        state
+            .social_cognition_mut()
+            .add_self_hate_delta(a.self_hate);
     }
     if a.purpose.abs() > f32::EPSILON {
         state.needs_mut().add_purpose_delta(a.purpose);
@@ -719,9 +742,8 @@ pub(crate) fn compute_trust_modulation_factor(
 
     // Get event valence to determine if positive or negative
     let spec = event.spec();
-    let is_negative = spec.impact.valence < 0.0
-        || spec.impact.trustor_propensity < 0.0
-        || spec.impact.prc < -0.1;
+    let is_negative =
+        spec.impact.valence < 0.0 || spec.impact.trustor_propensity < 0.0 || spec.impact.prc < -0.1;
 
     // Modulation formula:
     // - For negative events: higher trust = more amplification (vulnerability exploited)
@@ -770,10 +792,13 @@ mod tests {
     #[test]
     fn interpret_event_returns_spec_deltas() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_1").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -791,10 +816,13 @@ mod tests {
     #[test]
     fn interpret_breakup_has_negative_valence() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_2").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -804,10 +832,13 @@ mod tests {
     #[test]
     fn interpret_achievement_has_positive_valence() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("achieve_goal_major_1").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -817,10 +848,13 @@ mod tests {
     #[test]
     fn interpret_combat_increases_ac() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .severity(0.9)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_combat_military_1").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .severity(0.9)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -833,10 +867,13 @@ mod tests {
     #[test]
     fn interpret_betrayal_has_negative_prc() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_betrayal_trust_1").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -846,10 +883,13 @@ mod tests {
     #[test]
     fn interpret_self_harm_increases_ac() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::EngageSelfharmNonsuicidal)
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("engage_selfharm_nonsuicidal_1").unwrap(),
+            EventType::EngageSelfharmNonsuicidal,
+        )
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -859,10 +899,13 @@ mod tests {
     #[test]
     fn interpret_chronic_illness_has_chronic_flags() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::DevelopIllnessChronic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("develop_illness_chronic_1").unwrap(),
+            EventType::DevelopIllnessChronic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let deltas = interpreted.spec_deltas.unwrap();
@@ -879,10 +922,13 @@ mod tests {
     #[test]
     fn interpret_mortality_awareness_affects_hopelessness() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::ExperienceAwarenessMortality)
-            .severity(0.9)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_awareness_mortality_1").unwrap(),
+            EventType::ExperienceAwarenessMortality,
+        )
+        .severity(0.9)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -909,10 +955,13 @@ mod tests {
     #[test]
     fn scaled_by_scales_all_deltas() {
         let entity = create_human();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_3").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
         let scaled = interpreted.scaled_by(0.5);
@@ -937,16 +986,23 @@ mod tests {
     #[test]
     fn process_event_applies_deltas_to_entity() {
         let mut entity = create_human();
-        let initial_valence = entity.get_effective(StatePath::Mood(MoodPath::Valence)).unwrap_or(0.0);
+        let initial_valence = entity
+            .get_effective(StatePath::Mood(MoodPath::Valence))
+            .unwrap_or(0.0);
 
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_4").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         process_event(&event, &mut entity);
 
-        let final_valence = entity.get_effective(StatePath::Mood(MoodPath::Valence)).unwrap_or(0.0);
+        let final_valence = entity
+            .get_effective(StatePath::Mood(MoodPath::Valence))
+            .unwrap_or(0.0);
         assert!(final_valence < initial_valence);
     }
 
@@ -959,10 +1015,13 @@ mod tests {
             .acquired_capability()
             .base();
 
-        let event = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .severity(0.9)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_combat_military_2").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .severity(0.9)
+        .build()
+        .unwrap();
 
         process_event(&event, &mut entity);
 
@@ -978,11 +1037,14 @@ mod tests {
     fn attribution_with_source_attributes_to_other() {
         let entity = create_human();
         let source = crate::types::EntityId::new("perpetrator").unwrap();
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust)
-            .source(source.clone())
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_betrayal_trust_2").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .source(source.clone())
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -996,11 +1058,14 @@ mod tests {
     fn attribution_with_source_unstable_for_lower_severity() {
         let entity = create_human();
         let source = crate::types::EntityId::new("perpetrator").unwrap();
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust)
-            .source(source.clone())
-            .severity(0.5)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_betrayal_trust_3").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .source(source.clone())
+        .severity(0.5)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -1018,14 +1083,18 @@ mod tests {
             .hexaco_mut()
             .set_honesty_humility(0.8);
 
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_5").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
-        let expected = std::mem::discriminant(&Attribution::SelfCaused(AttributionStability::Stable));
+        let expected =
+            std::mem::discriminant(&Attribution::SelfCaused(AttributionStability::Stable));
         let actual = std::mem::discriminant(&interpreted.attribution);
         assert_eq!(actual, expected);
     }
@@ -1038,10 +1107,13 @@ mod tests {
             .hexaco_mut()
             .set_honesty_humility(-0.8);
 
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_6").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -1059,10 +1131,13 @@ mod tests {
             .hexaco_mut()
             .set_honesty_humility(0.0);
 
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.6)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_7").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.6)
+        .build()
+        .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -1071,10 +1146,13 @@ mod tests {
 
     #[test]
     fn trust_attribution_none_when_signals_are_small() {
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.4)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_8").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.4)
+        .build()
+        .unwrap();
 
         let attribution = compute_trust_attribution(&event, 0.0, 0.0, 0.0);
         assert!(attribution.is_none());
@@ -1089,7 +1167,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1102,7 +1181,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_1").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1129,13 +1208,17 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .target(target)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_9").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .target(target)
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         process_event_to_relationships(
             &event,
@@ -1162,7 +1245,8 @@ mod tests {
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
         let other = EntityId::new("other").unwrap();
-        let mut relationships = vec![Relationship::try_between(other.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(other.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1173,7 +1257,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_2").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1204,7 +1288,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1217,7 +1302,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_3").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1246,7 +1331,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1258,7 +1344,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_4").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1287,7 +1373,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1299,7 +1386,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_5").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1328,7 +1415,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1340,7 +1428,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_6").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1369,7 +1457,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1381,7 +1470,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_7").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1410,7 +1499,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1422,7 +1512,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_8").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1451,7 +1541,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1463,7 +1554,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_9").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1492,7 +1583,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1503,7 +1595,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_10").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1532,7 +1624,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1544,7 +1637,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_11").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1573,7 +1666,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1585,7 +1679,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_12").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(1.0)
@@ -1614,7 +1708,8 @@ mod tests {
 
         let source = EntityId::new("source").unwrap();
         let target = EntityId::new("target").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -1625,7 +1720,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_13").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .severity(0.0)
@@ -1647,10 +1742,13 @@ mod tests {
     #[test]
     fn apply_interpreted_event_skips_when_no_spec_deltas() {
         let mut entity = create_human();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_10").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
         let mut interpreted = interpret_event(&event, &entity);
         interpreted.spec_deltas = None;
 
@@ -1667,10 +1765,13 @@ mod tests {
     #[test]
     fn apply_interpreted_event_applies_all_delta_buckets() {
         let mut entity = create_human();
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.5)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_11").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.5)
+        .build()
+        .unwrap();
         let mut interpreted = interpret_event(&event, &entity);
 
         let permanent = EventImpact {
@@ -1753,14 +1854,20 @@ mod tests {
 
     #[test]
     fn base_salience_increases_with_severity() {
-        let low_event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.3)
-            .build()
-            .unwrap();
-        let high_event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.9)
-            .build()
-            .unwrap();
+        let low_event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_12").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.3)
+        .build()
+        .unwrap();
+        let high_event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_13").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.9)
+        .build()
+        .unwrap();
 
         let low_salience = compute_base_salience(&low_event);
         let high_salience = compute_base_salience(&high_event);
@@ -1794,8 +1901,14 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let base_event = EventBuilder::custom(base_spec).severity(0.4).build().unwrap();
-        let boosted_event = EventBuilder::custom(boosted_spec).severity(0.4).build().unwrap();
+        let base_event = EventBuilder::custom(EventId::new("custom_14").unwrap(), base_spec)
+            .severity(0.4)
+            .build()
+            .unwrap();
+        let boosted_event = EventBuilder::custom(EventId::new("custom_15").unwrap(), boosted_spec)
+            .severity(0.4)
+            .build()
+            .unwrap();
 
         let base_salience = compute_base_salience(&base_event);
         let boosted_salience = compute_base_salience(&boosted_event);
@@ -1829,11 +1942,15 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let base_event = EventBuilder::custom(base_spec).severity(0.4).build().unwrap();
-        let loneliness_event = EventBuilder::custom(loneliness_spec)
+        let base_event = EventBuilder::custom(EventId::new("custom_16").unwrap(), base_spec)
             .severity(0.4)
             .build()
             .unwrap();
+        let loneliness_event =
+            EventBuilder::custom(EventId::new("custom_17").unwrap(), loneliness_spec)
+                .severity(0.4)
+                .build()
+                .unwrap();
 
         let base_salience = compute_base_salience(&base_event);
         let loneliness_salience = compute_base_salience(&loneliness_event);
@@ -1867,8 +1984,14 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let base_event = EventBuilder::custom(base_spec).severity(0.4).build().unwrap();
-        let mid_event = EventBuilder::custom(mid_spec).severity(0.4).build().unwrap();
+        let base_event = EventBuilder::custom(EventId::new("custom_18").unwrap(), base_spec)
+            .severity(0.4)
+            .build()
+            .unwrap();
+        let mid_event = EventBuilder::custom(EventId::new("custom_19").unwrap(), mid_spec)
+            .severity(0.4)
+            .build()
+            .unwrap();
 
         let base_salience = compute_base_salience(&base_event);
         let mid_salience = compute_base_salience(&mid_event);
@@ -1908,14 +2031,20 @@ mod tests {
 
     #[test]
     fn trauma_events_have_higher_salience() {
-        let trauma_event = EventBuilder::new(EventType::ExperienceCombatMilitary)
-            .severity(0.7)
-            .build()
-            .unwrap();
-        let non_trauma_event = EventBuilder::new(EventType::AchieveGoalMajor)
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let trauma_event = EventBuilder::new(
+            EventId::new("experience_combat_military_3").unwrap(),
+            EventType::ExperienceCombatMilitary,
+        )
+        .severity(0.7)
+        .build()
+        .unwrap();
+        let non_trauma_event = EventBuilder::new(
+            EventId::new("achieve_goal_major_2").unwrap(),
+            EventType::AchieveGoalMajor,
+        )
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let trauma_salience = compute_base_salience(&trauma_event);
         let non_trauma_salience = compute_base_salience(&non_trauma_event);
@@ -1938,7 +2067,10 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec).severity(1.0).build().unwrap();
+        let event = EventBuilder::custom(EventId::new("custom_20").unwrap(), custom_spec)
+            .severity(1.0)
+            .build()
+            .unwrap();
 
         let interpreted = interpret_event(&event, &entity);
 
@@ -1951,7 +2083,10 @@ mod tests {
         let entity = create_human();
 
         for event_type in EventType::all() {
-            let event = EventBuilder::new(event_type).severity(0.5).build().unwrap();
+            let event = EventBuilder::new(EventId::new(event_type.name()).unwrap(), event_type)
+                .severity(0.5)
+                .build()
+                .unwrap();
 
             let interpreted = interpret_event(&event, &entity);
 
@@ -1970,10 +2105,16 @@ mod tests {
         let rel = Relationship::try_between(a.clone(), b.clone()).unwrap();
 
         // A is trustor, B is trustee -> AToB
-        assert_eq!(direction_for_relationship(&rel, &a, &b), Some(Direction::AToB));
+        assert_eq!(
+            direction_for_relationship(&rel, &a, &b),
+            Some(Direction::AToB)
+        );
 
         // B is trustor, A is trustee -> BToA
-        assert_eq!(direction_for_relationship(&rel, &b, &a), Some(Direction::BToA));
+        assert_eq!(
+            direction_for_relationship(&rel, &b, &a),
+            Some(Direction::BToA)
+        );
 
         // C is not in relationship -> None
         assert_eq!(direction_for_relationship(&rel, &c, &a), None);
@@ -1981,11 +2122,14 @@ mod tests {
 
     #[test]
     fn trust_attribution_override_unknown_returns_none() {
-        let event = EventBuilder::new(EventType::ReceiveSupportEmotional)
-            .trust_attribution(AttributionType::Unknown)
-            .severity(0.6)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("receive_support_emotional_1").unwrap(),
+            EventType::ReceiveSupportEmotional,
+        )
+        .trust_attribution(AttributionType::Unknown)
+        .severity(0.6)
+        .build()
+        .unwrap();
 
         let attribution = compute_trust_attribution(&event, 0.5, 0.5, 0.5);
         assert!(attribution.is_none());
@@ -1993,11 +2137,14 @@ mod tests {
 
     #[test]
     fn trust_attribution_override_specific_returns_some() {
-        let event = EventBuilder::new(EventType::ReceiveSupportEmotional)
-            .trust_attribution(AttributionType::Benevolence)
-            .severity(0.6)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("receive_support_emotional_2").unwrap(),
+            EventType::ReceiveSupportEmotional,
+        )
+        .trust_attribution(AttributionType::Benevolence)
+        .severity(0.6)
+        .build()
+        .unwrap();
 
         let attribution = compute_trust_attribution(&event, 0.0, 0.0, 0.0);
         assert_eq!(attribution, Some(AttributionType::Benevolence));
@@ -2005,10 +2152,13 @@ mod tests {
 
     #[test]
     fn trust_attribution_falls_back_to_integrity_on_propensity() {
-        let event = EventBuilder::new(EventType::ReceiveSupportEmotional)
-            .severity(0.6)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("receive_support_emotional_3").unwrap(),
+            EventType::ReceiveSupportEmotional,
+        )
+        .severity(0.6)
+        .build()
+        .unwrap();
 
         let attribution = compute_trust_attribution(&event, 0.0, 0.0, 0.2);
         assert_eq!(attribution, Some(AttributionType::Integrity));
@@ -2016,10 +2166,13 @@ mod tests {
 
     #[test]
     fn trust_attribution_prefers_competence_then_benevolence() {
-        let event = EventBuilder::new(EventType::ReceiveSupportPractical)
-            .severity(0.6)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("receive_support_practical_1").unwrap(),
+            EventType::ReceiveSupportPractical,
+        )
+        .severity(0.6)
+        .build()
+        .unwrap();
 
         let competence = compute_trust_attribution(&event, 0.2, 0.2, 0.2);
         assert_eq!(competence, Some(AttributionType::Ability));
@@ -2038,7 +2191,8 @@ mod tests {
 
         let source = EntityId::new("mentor").unwrap();
         let target = EntityId::new("student").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -2050,7 +2204,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_21").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .payload(EventPayload::Achievement {
@@ -2084,7 +2238,8 @@ mod tests {
 
         let source = EntityId::new("helper").unwrap();
         let target = EntityId::new("learner").unwrap();
-        let mut relationships = vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
+        let mut relationships =
+            vec![Relationship::try_between(target.clone(), source.clone()).unwrap()];
 
         let custom_spec = EventSpec {
             impact: EventImpact {
@@ -2096,7 +2251,7 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec)
+        let event = EventBuilder::custom(EventId::new("custom_22").unwrap(), custom_spec)
             .source(source)
             .target(target)
             .payload(EventPayload::Empty)
@@ -2189,7 +2344,10 @@ mod tests {
             },
         };
 
-        let event = EventBuilder::custom(custom_spec).severity(1.0).build().unwrap();
+        let event = EventBuilder::custom(EventId::new("custom_23").unwrap(), custom_spec)
+            .severity(1.0)
+            .build()
+            .unwrap();
         process_event(&event, &mut entity);
 
         // All permanent dimensions should have been modified
@@ -2225,7 +2383,10 @@ mod tests {
             permanence: PermanenceValues::default(), // 0.0 permanence = all acute
         };
 
-        let event = EventBuilder::custom(custom_spec).severity(1.0).build().unwrap();
+        let event = EventBuilder::custom(EventId::new("custom_24").unwrap(), custom_spec)
+            .severity(1.0)
+            .build()
+            .unwrap();
         process_event(&event, &mut entity);
 
         // Acute deltas should have been applied
@@ -2275,7 +2436,10 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let event = EventBuilder::custom(custom_spec).severity(1.0).build().unwrap();
+        let event = EventBuilder::custom(EventId::new("custom_25").unwrap(), custom_spec)
+            .severity(1.0)
+            .build()
+            .unwrap();
         process_event(&event, &mut entity);
 
         // Chronic deltas should have been applied
@@ -2289,10 +2453,13 @@ mod tests {
 
     #[test]
     fn scaled_by_with_state_deltas() {
-        let event = EventBuilder::new(EventType::EndRelationshipRomantic)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("end_relationship_romantic_14").unwrap(),
+            EventType::EndRelationshipRomantic,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let interpreted = InterpretedEvent {
             event: event.clone(),
@@ -2324,10 +2491,13 @@ mod tests {
 
     #[test]
     fn trust_modulation_no_relationship_returns_one() {
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_betrayal_trust_4").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let context = TrustContext::new();
         let factor = compute_trust_modulation_factor(
@@ -2357,23 +2527,25 @@ mod tests {
         tw.add_integrity_delta(0.8);
 
         // Create a betrayal event from the source
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust)
-            .source(source)
-            .target(target)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_betrayal_trust_5").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .source(source)
+        .target(target)
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let context = TrustContext::new();
-        let factor =
-            compute_trust_modulation_factor(
-                &event,
-                Some(&rel),
-                Direction::AToB,
-                0.7,
-                &context,
-                LifeDomain::Relationship,
-            );
+        let factor = compute_trust_modulation_factor(
+            &event,
+            Some(&rel),
+            Direction::AToB,
+            0.7,
+            &context,
+            LifeDomain::Relationship,
+        );
 
         // High trust should amplify negative events (factor > 1.0)
         assert!(factor > 1.0);
@@ -2413,18 +2585,20 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let negative_event = EventBuilder::custom(negative_spec)
-            .source(source.clone())
-            .target(target.clone())
-            .severity(0.6)
-            .build()
-            .unwrap();
-        let positive_event = EventBuilder::custom(positive_spec)
-            .source(source)
-            .target(target)
-            .severity(0.6)
-            .build()
-            .unwrap();
+        let negative_event =
+            EventBuilder::custom(EventId::new("custom_26").unwrap(), negative_spec)
+                .source(source.clone())
+                .target(target.clone())
+                .severity(0.6)
+                .build()
+                .unwrap();
+        let positive_event =
+            EventBuilder::custom(EventId::new("custom_27").unwrap(), positive_spec)
+                .source(source)
+                .target(target)
+                .severity(0.6)
+                .build()
+                .unwrap();
 
         let context = TrustContext::new();
         let negative_factor = compute_trust_modulation_factor(
@@ -2481,18 +2655,20 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let negative_event = EventBuilder::custom(negative_spec)
-            .source(source.clone())
-            .target(target.clone())
-            .severity(0.6)
-            .build()
-            .unwrap();
-        let positive_event = EventBuilder::custom(positive_spec)
-            .source(source)
-            .target(target)
-            .severity(0.6)
-            .build()
-            .unwrap();
+        let negative_event =
+            EventBuilder::custom(EventId::new("custom_28").unwrap(), negative_spec)
+                .source(source.clone())
+                .target(target.clone())
+                .severity(0.6)
+                .build()
+                .unwrap();
+        let positive_event =
+            EventBuilder::custom(EventId::new("custom_29").unwrap(), positive_spec)
+                .source(source)
+                .target(target)
+                .severity(0.6)
+                .build()
+                .unwrap();
 
         let context = TrustContext::new();
         let negative_factor = compute_trust_modulation_factor(
@@ -2549,18 +2725,20 @@ mod tests {
             permanence: PermanenceValues::default(),
         };
 
-        let negative_event = EventBuilder::custom(negative_spec)
-            .source(source.clone())
-            .target(target.clone())
-            .severity(0.6)
-            .build()
-            .unwrap();
-        let positive_event = EventBuilder::custom(positive_spec)
-            .source(source)
-            .target(target)
-            .severity(0.6)
-            .build()
-            .unwrap();
+        let negative_event =
+            EventBuilder::custom(EventId::new("custom_30").unwrap(), negative_spec)
+                .source(source.clone())
+                .target(target.clone())
+                .severity(0.6)
+                .build()
+                .unwrap();
+        let positive_event =
+            EventBuilder::custom(EventId::new("custom_31").unwrap(), positive_spec)
+                .source(source)
+                .target(target)
+                .severity(0.6)
+                .build()
+                .unwrap();
 
         let context = TrustContext::new();
         let negative_factor = compute_trust_modulation_factor(
@@ -2594,23 +2772,25 @@ mod tests {
         let rel = Relationship::try_between(target.clone(), source.clone()).unwrap();
 
         // Create a betrayal event from the source
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust)
-            .source(source)
-            .target(target)
-            .severity(0.8)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_betrayal_trust_6").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .source(source)
+        .target(target)
+        .severity(0.8)
+        .build()
+        .unwrap();
 
         let context = TrustContext::new();
-        let factor =
-            compute_trust_modulation_factor(
-                &event,
-                Some(&rel),
-                Direction::AToB,
-                0.5,
-                &context,
-                LifeDomain::Relationship,
-            );
+        let factor = compute_trust_modulation_factor(
+            &event,
+            Some(&rel),
+            Direction::AToB,
+            0.5,
+            &context,
+            LifeDomain::Relationship,
+        );
 
         // Low trust should give factor closer to 1.0
         assert!(factor < 1.3);
@@ -2631,23 +2811,25 @@ mod tests {
         tw.add_integrity_delta(0.7);
 
         // Create a support event from the trusted friend
-        let event = EventBuilder::new(EventType::ReceiveSupportEmotional)
-            .source(source)
-            .target(target)
-            .severity(0.7)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("receive_support_emotional_4").unwrap(),
+            EventType::ReceiveSupportEmotional,
+        )
+        .source(source)
+        .target(target)
+        .severity(0.7)
+        .build()
+        .unwrap();
 
         let context = TrustContext::new();
-        let factor =
-            compute_trust_modulation_factor(
-                &event,
-                Some(&rel),
-                Direction::AToB,
-                0.6,
-                &context,
-                LifeDomain::Relationship,
-            );
+        let factor = compute_trust_modulation_factor(
+            &event,
+            Some(&rel),
+            Direction::AToB,
+            0.6,
+            &context,
+            LifeDomain::Relationship,
+        );
 
         // High trust should also amplify positive events (support from friend matters more)
         assert!(factor > 1.0);
@@ -2667,23 +2849,25 @@ mod tests {
         tw.add_benevolence_delta(1.0);
         tw.add_integrity_delta(1.0);
 
-        let event = EventBuilder::new(EventType::ExperienceBetrayalTrust)
-            .source(source)
-            .target(target)
-            .severity(1.0)
-            .build()
-            .unwrap();
+        let event = EventBuilder::new(
+            EventId::new("experience_betrayal_trust_7").unwrap(),
+            EventType::ExperienceBetrayalTrust,
+        )
+        .source(source)
+        .target(target)
+        .severity(1.0)
+        .build()
+        .unwrap();
 
         let context = TrustContext::new();
-        let factor =
-            compute_trust_modulation_factor(
-                &event,
-                Some(&rel),
-                Direction::AToB,
-                0.7,
-                &context,
-                LifeDomain::Relationship,
-            );
+        let factor = compute_trust_modulation_factor(
+            &event,
+            Some(&rel),
+            Direction::AToB,
+            0.7,
+            &context,
+            LifeDomain::Relationship,
+        );
 
         // Factor should be clamped to [0.5, 2.0]
         assert!(factor >= 0.5);

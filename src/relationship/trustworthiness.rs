@@ -404,15 +404,6 @@ impl TrustworthinessFactors {
 
     // Decay
 
-    /// Applies decay to all trustworthiness factors over the specified duration.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        for sv in self.competence.values_mut() {
-            sv.apply_decay(elapsed);
-        }
-        self.benevolence.apply_decay(elapsed);
-        self.integrity.apply_decay(elapsed);
-    }
-
     /// Resets all deltas to zero.
     pub fn reset_deltas(&mut self) {
         for sv in self.competence.values_mut() {
@@ -629,66 +620,6 @@ mod tests {
         factors.recompute_from_antecedents(&[antecedent]);
 
         assert!(factors.benevolence().delta() > 0.0);
-    }
-
-    #[test]
-    fn competence_decays_over_30_days() {
-        let mut factors = TrustworthinessFactors::new();
-        factors.add_competence_delta_in(LifeDomain::Work, 0.4);
-
-        // After 30 days, delta should be halved
-        factors.apply_decay(Duration::days(30));
-        assert!((factors.competence(LifeDomain::Work).unwrap().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn benevolence_decays_over_14_days() {
-        let mut factors = TrustworthinessFactors::new();
-        factors.add_benevolence_delta(0.4);
-
-        // After 14 days, delta should be halved
-        factors.apply_decay(Duration::days(14));
-        assert!((factors.benevolence().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn integrity_decays_over_60_days() {
-        let mut factors = TrustworthinessFactors::new();
-        factors.add_integrity_delta(0.4);
-
-        // After 60 days, delta should be halved
-        factors.apply_decay(Duration::days(60));
-        assert!((factors.integrity().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn benevolence_decays_faster_than_competence() {
-        let mut factors = TrustworthinessFactors::new();
-        factors.add_competence_delta_in(LifeDomain::Work, 0.4);
-        factors.add_benevolence_delta(0.4);
-
-        factors.apply_decay(Duration::days(14));
-
-        // Benevolence should have decayed more (half-life reached)
-        // Competence should have decayed less
-        assert!(
-            factors.benevolence().delta() < factors.competence(LifeDomain::Work).unwrap().delta()
-        );
-    }
-
-    #[test]
-    fn integrity_decays_slower_than_competence() {
-        let mut factors = TrustworthinessFactors::new();
-        factors.add_competence_delta_in(LifeDomain::Work, 0.4);
-        factors.add_integrity_delta(0.4);
-
-        factors.apply_decay(Duration::days(30));
-
-        // Competence should have decayed more (half-life reached)
-        // Integrity should have decayed less
-        assert!(
-            factors.competence(LifeDomain::Work).unwrap().delta() < factors.integrity().delta()
-        );
     }
 
     #[test]

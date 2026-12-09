@@ -285,16 +285,6 @@ impl Disposition {
 
     // Decay
 
-    /// Applies decay to all disposition dimensions over the specified duration.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        self.impulse_control.apply_decay(elapsed);
-        self.empathy.apply_decay(elapsed);
-        self.aggression.apply_decay(elapsed);
-        self.grievance.apply_decay(elapsed);
-        self.reactance.apply_decay(elapsed);
-        self.trustor_propensity.apply_decay(elapsed);
-    }
-
     /// Resets all deltas to zero.
     pub fn reset_deltas(&mut self) {
         self.impulse_control.reset_delta();
@@ -358,40 +348,6 @@ mod tests {
 
         disposition.add_trustor_propensity_delta(-0.2);
         assert!((disposition.trustor_propensity().delta() - (-0.2)).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn grievance_decays_weekly() {
-        let mut disposition = Disposition::new();
-        disposition.add_grievance_delta(0.8);
-
-        // After 1 week (one half-life), delta should be halved
-        disposition.apply_decay(Duration::weeks(1));
-        assert!((disposition.grievance().delta() - 0.4).abs() < 0.01);
-    }
-
-    #[test]
-    fn trustor_propensity_decays_yearly() {
-        let mut disposition = Disposition::new();
-        disposition.add_trustor_propensity_delta(0.4);
-
-        // After 1 year (one half-life), delta should be halved
-        // This is much longer than other dispositions because propensity
-        // is a stable personality trait per Mayer's trust model
-        disposition.apply_decay(Duration::years(1));
-        assert!((disposition.trustor_propensity().delta() - 0.2).abs() < 0.01);
-    }
-
-    #[test]
-    fn trustor_propensity_stable_over_months() {
-        let mut disposition = Disposition::new();
-        disposition.add_trustor_propensity_delta(0.4);
-
-        // After 1 month, propensity should barely change (trait, not state)
-        disposition.apply_decay(Duration::months(1));
-        // With 1-year half-life, 1 month is 1/12 of a half-life
-        // delta after = 0.4 * exp(-1/12 * ln(2)) ~= 0.38
-        assert!(disposition.trustor_propensity().delta() > 0.35);
     }
 
     #[test]

@@ -16,9 +16,11 @@ use crate::enums::{
     NeedsPath, PersonCharacteristicsPath, SocialCognitionPath, Species, StatePath,
 };
 use crate::memory::{EmotionalSnapshot, MemoryEntry, MemoryLayer, MemoryLayers, MemoryTag};
-use crate::state::{EntityModelConfig, IndividualState};
-use crate::types::{Alert, Duration, EntityId, MicrosystemId, RelationshipSlot, Timestamp};
-use std::collections::HashMap;
+use crate::state::{EntityModelConfig, IndividualState, PersonalityShiftTally};
+use crate::types::{
+    Alert, Duration, EntityId, MemoryId, MicrosystemId, RelationshipSlot, Timestamp,
+};
+use std::collections::BTreeMap;
 
 /// The maximum number of relationship slots an entity can have.
 pub const MAX_RELATIONSHIP_SLOTS: usize = 8;
@@ -114,6 +116,10 @@ pub struct Entity {
 
     /// Configuration for this entity model (subsystem activation, thresholds, etc.).
     config: EntityModelConfig,
+
+    /// Formative personality shift already taken per trait and direction
+    /// (saturation input). Empty unless the caller supplies it.
+    personality_shift_tally: PersonalityShiftTally,
 }
 
 impl Entity {
@@ -141,6 +147,7 @@ impl Entity {
             context: EcologicalContext::default(),
             pending_alerts: Vec::new(),
             config,
+            personality_shift_tally: PersonalityShiftTally::new(),
         }
     }
 
@@ -169,6 +176,7 @@ impl Entity {
             context,
             pending_alerts: Vec::new(),
             config,
+            personality_shift_tally: PersonalityShiftTally::new(),
         }
     }
 
@@ -310,7 +318,7 @@ impl Entity {
 
     /// Returns graded emotion membership based on current PAD values.
     #[must_use]
-    pub fn emotion_membership(&self) -> HashMap<Emotion, f64> {
+    pub fn emotion_membership(&self) -> BTreeMap<Emotion, f64> {
         self.individual_state().mood().emotion_membership()
     }
 
@@ -387,6 +395,18 @@ impl Entity {
     ///
     pub fn context_mut(&mut self) -> &mut EcologicalContext {
         &mut self.context
+    }
+
+    /// Returns the formative personality shift this person has already taken,
+    /// per trait and direction. Later formative events saturate against it.
+    /// 0 (the default) means "no prior shifts".
+    #[must_use]
+    pub fn personality_shift_tally(&self) -> &PersonalityShiftTally {
+        &self.personality_shift_tally
+    }
+
+    pub(crate) fn set_personality_shift_tally(&mut self, tally: PersonalityShiftTally) {
+        self.personality_shift_tally = tally;
     }
 
     // --- Configuration ---
@@ -485,6 +505,7 @@ impl Entity {
     ///
     /// # Arguments
     ///
+    /// * `id` - Caller-supplied memory ID
     /// * `summary` - One-sentence summary of the memory
     /// * `participants` - Entities involved in the memory
     /// * `tags` - Categorization tags
@@ -497,6 +518,7 @@ impl Entity {
     ///
     pub fn create_memory(
         &mut self,
+        id: MemoryId,
         summary: impl Into<String>,
         participants: Vec<EntityId>,
         tags: Vec<MemoryTag>,
@@ -505,6 +527,7 @@ impl Entity {
     ) -> MemoryEntry {
         let layer = Self::layer_for_salience(salience);
         self.create_memory_in_layer(
+            id,
             layer,
             summary,
             participants,
@@ -521,6 +544,7 @@ impl Entity {
     ///
     /// # Arguments
     ///
+    /// * `id` - Caller-supplied memory ID
     /// * `layer` - The memory layer to add to
     /// * `summary` - One-sentence summary of the memory
     /// * `participants` - Entities involved in the memory
@@ -532,8 +556,11 @@ impl Entity {
     ///
     /// The created MemoryEntry (a clone, since the original is stored in layers).
     ///
+    // The caller-supplied memory ID (owner decision Q16) is the eighth argument.
+    #[allow(clippy::too_many_arguments)]
     pub fn create_memory_in_layer(
         &mut self,
+        id: MemoryId,
         layer: MemoryLayer,
         summary: impl Into<String>,
         participants: Vec<EntityId>,
@@ -542,7 +569,7 @@ impl Entity {
         microsystem_context: Option<MicrosystemId>,
     ) -> MemoryEntry {
         let snapshot = self.mood_snapshot();
-        let mut entry = MemoryEntry::new(self.age, summary)
+        let mut entry = MemoryEntry::new(id, self.age, summary)
             .with_participants(participants)
             .with_tags(tags)
             .with_salience(salience)
@@ -557,6 +584,11 @@ impl Entity {
         result
     }
 
+    /// Whether a memory of this salience fades: every layer but Legacy does.
+    pub(crate) fn memory_salience_fades(salience: f32) -> bool {
+        Self::layer_for_salience(salience) != MemoryLayer::Legacy
+    }
+
     /// Determines the appropriate memory layer based on salience.
     ///
     /// Salience thresholds:
@@ -565,7 +597,7 @@ impl Entity {
     /// - 0.5-0.7: Long-term (significant events)
     /// - 0.7-1.0: Legacy (major/defining events)
     #[must_use]
-    fn layer_for_salience(salience: f32) -> MemoryLayer {
+    pub(crate) fn layer_for_salience(salience: f32) -> MemoryLayer {
         if salience < 0.3 {
             MemoryLayer::Immediate
         } else if salience < 0.5 {
@@ -940,7 +972,11 @@ mod tests {
 
     #[test]
     fn entity_has_species() {
-        let entity = EntityBuilder::new().species(Species::Dog).age(crate::types::Duration::years(30)).build().unwrap();
+        let entity = EntityBuilder::new()
+            .species(Species::Dog)
+            .age(crate::types::Duration::years(30))
+            .build()
+            .unwrap();
 
         assert_eq!(entity.species(), &Species::Dog);
     }
@@ -1050,7 +1086,8 @@ mod tests {
         let stress = entity
             .get_effective(StatePath::Needs(NeedsPath::Stress))
             .unwrap();
-        assert!(stress >= 0.0 && stress <= 1.0);
+        assert!(stress >= 0.0);
+        assert!(stress <= 1.0);
     }
 
     #[test]
@@ -1064,7 +1101,8 @@ mod tests {
         let fatigue = entity
             .get_effective(StatePath::Needs(NeedsPath::Fatigue))
             .unwrap();
-        assert!(fatigue >= 0.0 && fatigue <= 1.0);
+        assert!(fatigue >= 0.0);
+        assert!(fatigue <= 1.0);
     }
 
     #[test]
@@ -1078,7 +1116,8 @@ mod tests {
         let depression = entity
             .get_effective(StatePath::MentalHealth(MentalHealthPath::Depression))
             .unwrap();
-        assert!(depression >= 0.0 && depression <= 1.0);
+        assert!(depression >= 0.0);
+        assert!(depression <= 1.0);
     }
 
     #[test]
@@ -1092,7 +1131,8 @@ mod tests {
         let openness = entity
             .get_effective(StatePath::Hexaco(HexacoPath::Openness))
             .unwrap();
-        assert!(openness >= -1.0 && openness <= 1.0);
+        assert!(openness >= -1.0);
+        assert!(openness <= 1.0);
     }
 
     #[test]
@@ -1106,7 +1146,8 @@ mod tests {
         let empathy = entity
             .get_effective(StatePath::Disposition(DispositionPath::Empathy))
             .unwrap();
-        assert!(empathy >= 0.0 && empathy <= 1.0);
+        assert!(empathy >= 0.0);
+        assert!(empathy <= 1.0);
     }
 
     #[test]
@@ -1122,7 +1163,8 @@ mod tests {
                 PersonCharacteristicsPath::CognitiveAbility,
             ))
             .unwrap();
-        assert!(cognitive >= 0.0 && cognitive <= 1.0);
+        assert!(cognitive >= 0.0);
+        assert!(cognitive <= 1.0);
     }
 
     #[test]
@@ -1183,7 +1225,8 @@ mod tests {
                 MentalHealthPath::ThwartedBelongingness,
             ))
             .unwrap();
-        assert!(tb >= 0.0 && tb <= 1.0);
+        assert!(tb >= 0.0);
+        assert!(tb <= 1.0);
     }
 
     #[test]
@@ -1319,7 +1362,8 @@ mod tests {
 
         for path in NeedsPath::all() {
             let effective = entity.get_effective(StatePath::Needs(path)).unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::Needs(path));
             assert!(base.is_some());
@@ -1339,7 +1383,8 @@ mod tests {
 
         for path in DispositionPath::all() {
             let effective = entity.get_effective(StatePath::Disposition(path)).unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::Disposition(path));
             assert!(base.is_some());
@@ -1359,7 +1404,8 @@ mod tests {
 
         for path in MentalHealthPath::all() {
             let effective = entity.get_effective(StatePath::MentalHealth(path)).unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             if path.is_computed() {
                 assert!(entity.get_base(StatePath::MentalHealth(path)).is_none());
@@ -1383,7 +1429,8 @@ mod tests {
             let effective = entity
                 .get_effective(StatePath::PersonCharacteristics(path))
                 .unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             if path.is_composite() {
                 assert!(entity
@@ -1405,14 +1452,22 @@ mod tests {
 
     #[test]
     fn dog_entity_creation() {
-        let entity = EntityBuilder::new().species(Species::Dog).age(crate::types::Duration::years(30)).build().unwrap();
+        let entity = EntityBuilder::new()
+            .species(Species::Dog)
+            .age(crate::types::Duration::years(30))
+            .build()
+            .unwrap();
 
         assert_eq!(entity.species(), &Species::Dog);
     }
 
     #[test]
     fn cat_entity_creation() {
-        let entity = EntityBuilder::new().species(Species::Cat).age(crate::types::Duration::years(30)).build().unwrap();
+        let entity = EntityBuilder::new()
+            .species(Species::Cat)
+            .age(crate::types::Duration::years(30))
+            .build()
+            .unwrap();
 
         assert_eq!(entity.species(), &Species::Cat);
     }
@@ -1427,7 +1482,8 @@ mod tests {
 
         for path in HexacoPath::all() {
             let effective = entity.get_effective(StatePath::Hexaco(path)).unwrap();
-            assert!(effective >= -1.0 && effective <= 1.0);
+            assert!(effective >= -1.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::Hexaco(path));
             assert!(base.is_some());
@@ -1448,7 +1504,8 @@ mod tests {
 
         for path in MoodPath::all() {
             let effective = entity.get_effective(StatePath::Mood(path)).unwrap();
-            assert!(effective >= -1.0 && effective <= 1.0);
+            assert!(effective >= -1.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::Mood(path));
             assert!(base.is_some());
@@ -1495,7 +1552,8 @@ mod tests {
             neuroticism,
             honesty,
         ] {
-            assert!(v >= -1.0 && v <= 1.0);
+            assert!(v >= -1.0);
+            assert!(v <= 1.0);
         }
 
         // Test base values
@@ -1573,10 +1631,12 @@ mod tests {
 
         for path in paths {
             let effective = entity.get_effective(StatePath::Needs(path)).unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::Needs(path)).unwrap();
-            assert!(base >= 0.0 && base <= 1.0);
+            assert!(base >= 0.0);
+            assert!(base <= 1.0);
 
             let delta = entity.get_delta(StatePath::Needs(path)).unwrap();
             // Use larger epsilon due to f32 -> f64 conversion precision
@@ -1604,10 +1664,12 @@ mod tests {
             let effective = entity
                 .get_effective(StatePath::SocialCognition(path))
                 .unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::SocialCognition(path)).unwrap();
-            assert!(base >= 0.0 && base <= 1.0);
+            assert!(base >= 0.0);
+            assert!(base <= 1.0);
 
             let delta = entity.get_delta(StatePath::SocialCognition(path)).unwrap();
             assert!(delta.abs() < 1e-6);
@@ -1625,9 +1687,12 @@ mod tests {
         let affective = entity.query_affective_state();
 
         // AffectiveState should only contain PAD dimensions
-        assert!(affective.valence >= -1.0 && affective.valence <= 1.0);
-        assert!(affective.arousal >= -1.0 && affective.arousal <= 1.0);
-        assert!(affective.dominance >= -1.0 && affective.dominance <= 1.0);
+        assert!(affective.valence >= -1.0);
+        assert!(affective.valence <= 1.0);
+        assert!(affective.arousal >= -1.0);
+        assert!(affective.arousal <= 1.0);
+        assert!(affective.dominance >= -1.0);
+        assert!(affective.dominance <= 1.0);
     }
 
     #[test]
@@ -1641,8 +1706,10 @@ mod tests {
         let physiological = entity.query_physiological_state();
 
         // PhysiologicalState contains fatigue and stress
-        assert!(physiological.fatigue >= 0.0 && physiological.fatigue <= 1.0);
-        assert!(physiological.stress >= 0.0 && physiological.stress <= 1.0);
+        assert!(physiological.fatigue >= 0.0);
+        assert!(physiological.fatigue <= 1.0);
+        assert!(physiological.stress >= 0.0);
+        assert!(physiological.stress <= 1.0);
     }
 
     #[test]
@@ -1789,7 +1856,8 @@ mod tests {
 
         for path in stored_paths {
             let effective = entity.get_effective(StatePath::MentalHealth(path)).unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::MentalHealth(path));
             assert!(base.is_some());
@@ -1817,7 +1885,8 @@ mod tests {
 
         for path in computed_paths {
             let effective = entity.get_effective(StatePath::MentalHealth(path)).unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::MentalHealth(path));
             assert!(base.is_none());
@@ -1847,10 +1916,12 @@ mod tests {
 
         for path in paths {
             let effective = entity.get_effective(StatePath::Disposition(path)).unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::Disposition(path)).unwrap();
-            assert!(base >= 0.0 && base <= 1.0);
+            assert!(base >= 0.0);
+            assert!(base <= 1.0);
 
             let delta = entity.get_delta(StatePath::Disposition(path)).unwrap();
             // Check delta is valid
@@ -1882,7 +1953,8 @@ mod tests {
             let effective = entity
                 .get_effective(StatePath::PersonCharacteristics(path))
                 .unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::PersonCharacteristics(path));
             assert!(base.is_some());
@@ -1910,7 +1982,8 @@ mod tests {
             let effective = entity
                 .get_effective(StatePath::PersonCharacteristics(path))
                 .unwrap();
-            assert!(effective >= 0.0 && effective <= 1.0);
+            assert!(effective >= 0.0);
+            assert!(effective <= 1.0);
 
             let base = entity.get_base(StatePath::PersonCharacteristics(path));
             assert!(base.is_none());
@@ -1961,7 +2034,11 @@ mod tests {
             .unwrap();
 
         // Add a memory via mutable access
-        let entry = MemoryEntry::new(Duration::days(10), "Test memory");
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_2").unwrap(),
+            Duration::days(10),
+            "Test memory",
+        );
         entity.memories_mut().add(MemoryLayer::Immediate, entry);
 
         // Verify memory was added
@@ -2011,6 +2088,7 @@ mod tests {
         let participant = crate::types::EntityId::new("other_001").unwrap();
         // Salience 0.7+ -> Legacy layer
         let memory = entity.create_memory(
+            MemoryId::new("created_memory_2").unwrap(),
             "Test memory",
             vec![participant],
             vec![MemoryTag::Personal],
@@ -2035,6 +2113,7 @@ mod tests {
         let participant = crate::types::EntityId::new("other_001").unwrap();
         // Explicit layer selection overrides salience-based default
         let memory = entity.create_memory_in_layer(
+            MemoryId::new("created_memory_3").unwrap(),
             MemoryLayer::ShortTerm,
             "Test memory",
             vec![participant],
@@ -2065,6 +2144,7 @@ mod tests {
 
         // Salience 0.8 -> Legacy layer
         let memory = entity.create_memory(
+            MemoryId::new("created_memory_4").unwrap(),
             "Happy memory",
             vec![],
             vec![MemoryTag::Achievement],
@@ -2094,6 +2174,7 @@ mod tests {
         let context = crate::types::MicrosystemId::new("work_001").unwrap();
         // Salience 0.5 -> Long-term layer
         let memory = entity.create_memory(
+            MemoryId::new("created_memory_5").unwrap(),
             "Work memory",
             vec![],
             vec![MemoryTag::Mission],
@@ -2160,9 +2241,13 @@ mod tests {
             .unwrap();
 
         // Add memory with specific emotional snapshot
-        let entry = MemoryEntry::new(Duration::days(10), "Happy memory")
-            .with_emotional_snapshot(EmotionalSnapshot::new(0.8, 0.3, 0.2))
-            .with_salience(0.7);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_3").unwrap(),
+            Duration::days(10),
+            "Happy memory",
+        )
+        .with_emotional_snapshot(EmotionalSnapshot::new(0.8, 0.3, 0.2))
+        .with_salience(0.7);
         entity.memories_mut().add(MemoryLayer::ShortTerm, entry);
 
         // Set mood to similar values
@@ -2195,9 +2280,13 @@ mod tests {
             .unwrap();
 
         // Add memory with positive emotional snapshot
-        let entry = MemoryEntry::new(Duration::days(10), "Happy memory")
-            .with_emotional_snapshot(EmotionalSnapshot::new(1.0, 1.0, 1.0))
-            .with_salience(0.7);
+        let entry = MemoryEntry::new(
+            MemoryId::new("memory_4").unwrap(),
+            Duration::days(10),
+            "Happy memory",
+        )
+        .with_emotional_snapshot(EmotionalSnapshot::new(1.0, 1.0, 1.0))
+        .with_salience(0.7);
         entity.memories_mut().add(MemoryLayer::ShortTerm, entry);
 
         // Set mood to opposite values
@@ -2352,7 +2441,8 @@ mod tests {
 
         let value = entity.get_context(&ContextPath::Macrosystem(MacrosystemPath::PowerDistance));
         assert!(value.is_some());
-        assert!(value.unwrap() >= 0.0 && value.unwrap() <= 1.0);
+        assert!(value.unwrap() >= 0.0);
+        assert!(value.unwrap() <= 1.0);
     }
 
     #[test]
@@ -2399,7 +2489,11 @@ mod tests {
             .build()
             .unwrap();
 
-        let dog = EntityBuilder::new().species(Species::Dog).age(crate::types::Duration::years(30)).build().unwrap();
+        let dog = EntityBuilder::new()
+            .species(Species::Dog)
+            .age(crate::types::Duration::years(30))
+            .build()
+            .unwrap();
 
         // Human has mental health tracking
         assert!(human.config().mental_health_enabled());

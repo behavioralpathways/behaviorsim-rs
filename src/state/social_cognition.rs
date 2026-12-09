@@ -259,15 +259,6 @@ impl SocialCognition {
 
     // Decay
 
-    /// Applies decay to all social cognition dimensions.
-    pub fn apply_decay(&mut self, elapsed: Duration) {
-        self.loneliness.apply_decay(elapsed);
-        self.perceived_reciprocal_caring.apply_decay(elapsed);
-        self.perceived_liability.apply_decay(elapsed);
-        self.self_hate.apply_decay(elapsed);
-        self.perceived_competence.apply_decay(elapsed);
-    }
-
     /// Resets all deltas to zero.
     pub fn reset_deltas(&mut self) {
         self.loneliness.reset_delta();
@@ -347,7 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_decay_and_reset() {
+    fn reset_deltas_clears_all_deltas() {
         let mut social = SocialCognition::new();
         social.add_loneliness_delta(0.4);
         social.add_perceived_reciprocal_caring_delta(0.4);
@@ -355,8 +346,6 @@ mod tests {
         social.add_self_hate_delta(0.4);
         social.add_perceived_competence_delta(0.4);
 
-        social.apply_decay(Duration::days(1));
-        assert!(social.loneliness().delta() < 0.4);
 
         social.reset_deltas();
         assert!(social.loneliness().delta().abs() < f32::EPSILON);

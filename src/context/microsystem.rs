@@ -1060,8 +1060,10 @@ mod tests {
     #[test]
     fn microsystem_work_context_creation() {
         let work = WorkContext::default();
-        assert!(work.workload_stress >= 0.0 && work.workload_stress <= 1.0);
-        assert!(work.warmth >= 0.0 && work.warmth <= 1.0);
+        assert!(work.workload_stress >= 0.0);
+        assert!(work.workload_stress <= 1.0);
+        assert!(work.warmth >= 0.0);
+        assert!(work.warmth <= 1.0);
     }
 
     #[test]
@@ -1090,7 +1092,8 @@ mod tests {
         let work = WorkContext::default();
         for path in WorkPath::all() {
             let value = work.get_value(path);
-            assert!(value >= 0.0 && value <= 1.0);
+            assert!(value >= 0.0);
+            assert!(value <= 1.0);
         }
     }
 
@@ -1099,7 +1102,8 @@ mod tests {
     #[test]
     fn microsystem_family_context_creation() {
         let family = FamilyContext::default();
-        assert!(family.warmth >= 0.0 && family.warmth <= 1.0);
+        assert!(family.warmth >= 0.0);
+        assert!(family.warmth <= 1.0);
         assert_eq!(family.family_role, FamilyRole::None);
     }
 
@@ -1121,7 +1125,8 @@ mod tests {
         let family = FamilyContext::default();
         for path in FamilyPath::all() {
             let value = family.get_value(path);
-            assert!(value >= 0.0 && value <= 1.0);
+            assert!(value >= 0.0);
+            assert!(value <= 1.0);
         }
     }
 
@@ -1130,7 +1135,8 @@ mod tests {
     #[test]
     fn microsystem_social_context_creation() {
         let social = SocialContext::default();
-        assert!(social.warmth >= 0.0 && social.warmth <= 1.0);
+        assert!(social.warmth >= 0.0);
+        assert!(social.warmth <= 1.0);
     }
 
     #[test]
@@ -1151,7 +1157,8 @@ mod tests {
         let social = SocialContext::default();
         for path in SocialPath::all() {
             let value = social.get_value(path);
-            assert!(value >= 0.0 && value <= 1.0);
+            assert!(value >= 0.0);
+            assert!(value <= 1.0);
         }
     }
 
@@ -1168,7 +1175,8 @@ mod tests {
         let edu = EducationContext::default();
         for path in EducationPath::all() {
             let value = edu.get_value(path);
-            assert!(value >= 0.0 && value <= 1.0);
+            assert!(value >= 0.0);
+            assert!(value <= 1.0);
         }
     }
 
@@ -1192,7 +1200,8 @@ mod tests {
         let hc = HealthcareContext::default();
         for path in HealthcarePath::all() {
             let value = hc.get_value(path);
-            assert!(value >= 0.0 && value <= 1.0);
+            assert!(value >= 0.0);
+            assert!(value <= 1.0);
         }
     }
 
@@ -1216,7 +1225,8 @@ mod tests {
         let rel = ReligiousContext::default();
         for path in ReligiousPath::all() {
             let value = rel.get_value(path);
-            assert!(value >= 0.0 && value <= 1.0);
+            assert!(value >= 0.0);
+            assert!(value <= 1.0);
         }
     }
 
@@ -1240,7 +1250,8 @@ mod tests {
         let nb = NeighborhoodContext::default();
         for path in NeighborhoodPath::all() {
             let value = nb.get_value(path);
-            assert!(value >= 0.0 && value <= 1.0);
+            assert!(value >= 0.0);
+            assert!(value <= 1.0);
         }
     }
 
@@ -1299,7 +1310,8 @@ mod tests {
     fn microsystem_get_value_matching_type() {
         let m = Microsystem::new_work(WorkContext::default());
         let value = m.get_value(&MicrosystemPath::Work(WorkPath::Warmth));
-        assert!(value >= 0.0 && value <= 1.0);
+        assert!(value >= 0.0);
+        assert!(value <= 1.0);
     }
 
     #[test]
@@ -1380,35 +1392,40 @@ mod tests {
     fn microsystem_warmth() {
         let m = Microsystem::new_work(WorkContext::default());
         let warmth = m.warmth();
-        assert!(warmth >= 0.0 && warmth <= 1.0);
+        assert!(warmth >= 0.0);
+        assert!(warmth <= 1.0);
     }
 
     #[test]
     fn microsystem_hostility() {
         let m = Microsystem::new_family(FamilyContext::default());
         let hostility = m.hostility();
-        assert!(hostility >= 0.0 && hostility <= 1.0);
+        assert!(hostility >= 0.0);
+        assert!(hostility <= 1.0);
     }
 
     #[test]
     fn microsystem_interaction_frequency() {
         let m = Microsystem::new_work(WorkContext::default());
         let freq = m.interaction_frequency();
-        assert!(freq >= 0.0 && freq <= 1.0);
+        assert!(freq >= 0.0);
+        assert!(freq <= 1.0);
     }
 
     #[test]
     fn microsystem_interaction_complexity() {
         let m = Microsystem::new_social(SocialContext::default());
         let complexity = m.interaction_complexity();
-        assert!(complexity >= 0.0 && complexity <= 1.0);
+        assert!(complexity >= 0.0);
+        assert!(complexity <= 1.0);
     }
 
     #[test]
     fn microsystem_stress_level() {
         let m = Microsystem::new_work(WorkContext::default());
         let stress = m.stress_level();
-        assert!(stress >= 0.0 && stress <= 1.0);
+        assert!(stress >= 0.0);
+        assert!(stress <= 1.0);
     }
 
     #[test]
@@ -1425,7 +1442,8 @@ mod tests {
 
         for m in types {
             let stress = m.stress_level();
-            assert!(stress >= 0.0 && stress <= 1.0);
+            assert!(stress >= 0.0);
+            assert!(stress <= 1.0);
         }
     }
 
@@ -1514,42 +1532,48 @@ mod tests {
     fn microsystem_get_value_family() {
         let m = Microsystem::new_family(FamilyContext::default());
         let value = m.get_value(&MicrosystemPath::Family(FamilyPath::Warmth));
-        assert!(value >= 0.0 && value <= 1.0);
+        assert!(value >= 0.0);
+        assert!(value <= 1.0);
     }
 
     #[test]
     fn microsystem_get_value_social() {
         let m = Microsystem::new_social(SocialContext::default());
         let value = m.get_value(&MicrosystemPath::Social(SocialPath::Warmth));
-        assert!(value >= 0.0 && value <= 1.0);
+        assert!(value >= 0.0);
+        assert!(value <= 1.0);
     }
 
     #[test]
     fn microsystem_get_value_education() {
         let m = Microsystem::new_education(EducationContext::default());
         let value = m.get_value(&MicrosystemPath::Education(EducationPath::Warmth));
-        assert!(value >= 0.0 && value <= 1.0);
+        assert!(value >= 0.0);
+        assert!(value <= 1.0);
     }
 
     #[test]
     fn microsystem_get_value_healthcare() {
         let m = Microsystem::new_healthcare(HealthcareContext::default());
         let value = m.get_value(&MicrosystemPath::Healthcare(HealthcarePath::Warmth));
-        assert!(value >= 0.0 && value <= 1.0);
+        assert!(value >= 0.0);
+        assert!(value <= 1.0);
     }
 
     #[test]
     fn microsystem_get_value_religious() {
         let m = Microsystem::new_religious(ReligiousContext::default());
         let value = m.get_value(&MicrosystemPath::Religious(ReligiousPath::Warmth));
-        assert!(value >= 0.0 && value <= 1.0);
+        assert!(value >= 0.0);
+        assert!(value <= 1.0);
     }
 
     #[test]
     fn microsystem_get_value_neighborhood() {
         let m = Microsystem::new_neighborhood(NeighborhoodContext::default());
         let value = m.get_value(&MicrosystemPath::Neighborhood(NeighborhoodPath::Warmth));
-        assert!(value >= 0.0 && value <= 1.0);
+        assert!(value >= 0.0);
+        assert!(value <= 1.0);
     }
 
     #[test]
@@ -1618,7 +1642,8 @@ mod tests {
         ];
         for m in types {
             let warmth = m.warmth();
-            assert!(warmth >= 0.0 && warmth <= 1.0);
+            assert!(warmth >= 0.0);
+            assert!(warmth <= 1.0);
         }
     }
 
@@ -1635,7 +1660,8 @@ mod tests {
         ];
         for m in types {
             let hostility = m.hostility();
-            assert!(hostility >= 0.0 && hostility <= 1.0);
+            assert!(hostility >= 0.0);
+            assert!(hostility <= 1.0);
         }
     }
 
@@ -1652,7 +1678,8 @@ mod tests {
         ];
         for m in types {
             let freq = m.interaction_frequency();
-            assert!(freq >= 0.0 && freq <= 1.0);
+            assert!(freq >= 0.0);
+            assert!(freq <= 1.0);
         }
     }
 
@@ -1669,7 +1696,8 @@ mod tests {
         ];
         for m in types {
             let complexity = m.interaction_complexity();
-            assert!(complexity >= 0.0 && complexity <= 1.0);
+            assert!(complexity >= 0.0);
+            assert!(complexity <= 1.0);
         }
     }
 

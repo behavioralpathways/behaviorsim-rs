@@ -274,7 +274,7 @@ pub enum ExosystemPath {
 ///
 /// Macrosystem represents overarching cultural, societal, and
 /// ideological patterns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MacrosystemPath {
     /// Individualism vs collectivism (-1 collectivist to 1 individualist).
     IndividualismCollectivism,

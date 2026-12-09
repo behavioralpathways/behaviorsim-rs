@@ -39,10 +39,13 @@ mod retrieval;
 mod source;
 mod tags;
 
-pub use consolidation::{apply_memory_consolidation, compute_priming_deltas, PrimingDeltas};
+pub use consolidation::{compute_priming_deltas, PrimingDeltas};
+pub(crate) use consolidation::{
+    Betrayal, MemoryFade, PrimingSums, BETRAYAL_REAPPRAISAL_HALF_LIFE_DAYS,
+};
+pub use emotional_snapshot::EmotionalSnapshot;
 pub use event_tags::derive_tags_from_impacts;
 pub use from_event::create_memory_from_event;
-pub use emotional_snapshot::EmotionalSnapshot;
 pub use layers::{
     MemoryLayer, MemoryLayers, IMMEDIATE_CAPACITY, LONG_TERM_CAPACITY, SHORT_TERM_CAPACITY,
 };

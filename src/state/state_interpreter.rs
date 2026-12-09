@@ -1,11 +1,12 @@
 //! State interpretation - converts psychological dimensions to human-readable text.
 
+use crate::enums::InterpretationKey;
 use crate::state::IndividualState;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Interprets psychological state as human-readable text.
 pub struct StateInterpreter {
-    interpretations: HashMap<String, String>,
+    interpretations: BTreeMap<InterpretationKey, String>,
     summary: String,
     delta_summary: Option<String>,
 }
@@ -13,35 +14,35 @@ pub struct StateInterpreter {
 impl StateInterpreter {
     /// Creates a new interpreter from an individual state.
     pub fn from_state(state: &IndividualState) -> Self {
-        let mut interpretations = HashMap::new();
+        let mut interpretations = BTreeMap::new();
 
         // Mood (PAD)
         let valence = state.mood().valence_effective();
-        interpretations.insert("valence".to_string(), Self::interpret_valence(valence));
+        interpretations.insert(InterpretationKey::Valence, Self::interpret_valence(valence));
 
         let arousal = state.mood().arousal_effective();
-        interpretations.insert("arousal".to_string(), Self::interpret_arousal(arousal));
+        interpretations.insert(InterpretationKey::Arousal, Self::interpret_arousal(arousal));
 
         let dominance = state.mood().dominance_effective();
         interpretations.insert(
-            "dominance".to_string(),
+            InterpretationKey::Dominance,
             Self::interpret_dominance(dominance),
         );
 
         // Needs
         let stress = state.needs().stress_effective();
-        interpretations.insert("stress".to_string(), Self::interpret_stress(stress));
+        interpretations.insert(InterpretationKey::Stress, Self::interpret_stress(stress));
 
         let fatigue = state.needs().fatigue_effective();
-        interpretations.insert("fatigue".to_string(), Self::interpret_fatigue(fatigue));
+        interpretations.insert(InterpretationKey::Fatigue, Self::interpret_fatigue(fatigue));
 
         let purpose = state.needs().purpose_effective();
-        interpretations.insert("purpose".to_string(), Self::interpret_purpose(purpose));
+        interpretations.insert(InterpretationKey::Purpose, Self::interpret_purpose(purpose));
 
         // Social Cognition
         let loneliness = state.social_cognition().loneliness_effective();
         interpretations.insert(
-            "loneliness".to_string(),
+            InterpretationKey::Loneliness,
             Self::interpret_loneliness(loneliness),
         );
 
@@ -49,14 +50,14 @@ impl StateInterpreter {
             .social_cognition()
             .perceived_reciprocal_caring_effective();
         interpretations.insert(
-            "perceived_reciprocal_caring".to_string(),
+            InterpretationKey::PerceivedReciprocalCaring,
             Self::interpret_perceived_reciprocal_caring(prc),
         );
 
         // Mental Health
         let depression = state.mental_health().depression_effective();
         interpretations.insert(
-            "depression".to_string(),
+            InterpretationKey::Depression,
             Self::interpret_depression(depression),
         );
 
@@ -72,19 +73,19 @@ impl StateInterpreter {
 
     /// Creates a new interpreter with delta from baseline.
     pub fn from_state_with_baseline(state: &IndividualState, baseline: &IndividualState) -> Self {
-        let mut interpretations = HashMap::new();
+        let mut interpretations = BTreeMap::new();
         let mut deltas = Vec::new();
 
         let valence = state.mood().valence_effective();
         let baseline_valence = baseline.mood().valence_effective();
-        interpretations.insert("valence".to_string(), Self::interpret_valence(valence));
+        interpretations.insert(InterpretationKey::Valence, Self::interpret_valence(valence));
         if let Some(delta) = Self::delta_valence(valence, baseline_valence) {
             deltas.push(delta);
         }
 
         let arousal = state.mood().arousal_effective();
         let baseline_arousal = baseline.mood().arousal_effective();
-        interpretations.insert("arousal".to_string(), Self::interpret_arousal(arousal));
+        interpretations.insert(InterpretationKey::Arousal, Self::interpret_arousal(arousal));
         if let Some(delta) = Self::delta_arousal(arousal, baseline_arousal) {
             deltas.push(delta);
         }
@@ -92,7 +93,7 @@ impl StateInterpreter {
         let dominance = state.mood().dominance_effective();
         let baseline_dominance = baseline.mood().dominance_effective();
         interpretations.insert(
-            "dominance".to_string(),
+            InterpretationKey::Dominance,
             Self::interpret_dominance(dominance),
         );
         if let Some(delta) = Self::delta_dominance(dominance, baseline_dominance) {
@@ -101,21 +102,21 @@ impl StateInterpreter {
 
         let stress = state.needs().stress_effective();
         let baseline_stress = baseline.needs().stress_effective();
-        interpretations.insert("stress".to_string(), Self::interpret_stress(stress));
+        interpretations.insert(InterpretationKey::Stress, Self::interpret_stress(stress));
         if let Some(delta) = Self::delta_stress(stress, baseline_stress) {
             deltas.push(delta);
         }
 
         let fatigue = state.needs().fatigue_effective();
         let baseline_fatigue = baseline.needs().fatigue_effective();
-        interpretations.insert("fatigue".to_string(), Self::interpret_fatigue(fatigue));
+        interpretations.insert(InterpretationKey::Fatigue, Self::interpret_fatigue(fatigue));
         if let Some(delta) = Self::delta_fatigue(fatigue, baseline_fatigue) {
             deltas.push(delta);
         }
 
         let purpose = state.needs().purpose_effective();
         let baseline_purpose = baseline.needs().purpose_effective();
-        interpretations.insert("purpose".to_string(), Self::interpret_purpose(purpose));
+        interpretations.insert(InterpretationKey::Purpose, Self::interpret_purpose(purpose));
         if let Some(delta) = Self::delta_purpose(purpose, baseline_purpose) {
             deltas.push(delta);
         }
@@ -123,7 +124,7 @@ impl StateInterpreter {
         let loneliness = state.social_cognition().loneliness_effective();
         let baseline_loneliness = baseline.social_cognition().loneliness_effective();
         interpretations.insert(
-            "loneliness".to_string(),
+            InterpretationKey::Loneliness,
             Self::interpret_loneliness(loneliness),
         );
         if let Some(delta) = Self::delta_loneliness(loneliness, baseline_loneliness) {
@@ -136,7 +137,7 @@ impl StateInterpreter {
             .social_cognition()
             .perceived_reciprocal_caring_effective();
         interpretations.insert(
-            "perceived_reciprocal_caring".to_string(),
+            InterpretationKey::PerceivedReciprocalCaring,
             Self::interpret_perceived_reciprocal_caring(prc),
         );
         if let Some(delta) = Self::delta_perceived_reciprocal_caring(prc, baseline_prc) {
@@ -145,7 +146,7 @@ impl StateInterpreter {
         let depression = state.mental_health().depression_effective();
         let baseline_depression = baseline.mental_health().depression_effective();
         interpretations.insert(
-            "depression".to_string(),
+            InterpretationKey::Depression,
             Self::interpret_depression(depression),
         );
         if let Some(delta) = Self::delta_depression(depression, baseline_depression) {
@@ -167,7 +168,7 @@ impl StateInterpreter {
     }
 
     /// Returns all interpretations.
-    pub fn interpretations(&self) -> &HashMap<String, String> {
+    pub fn interpretations(&self) -> &BTreeMap<InterpretationKey, String> {
         &self.interpretations
     }
 
@@ -348,23 +349,10 @@ impl StateInterpreter {
         Self::build_delta_description(current, baseline, "more depressed", "less depressed")
     }
 
-    fn build_summary(interpretations: &HashMap<String, String>) -> String {
-        // Build in a consistent order
-        let order = vec![
-            "valence",
-            "arousal",
-            "dominance",
-            "stress",
-            "fatigue",
-            "purpose",
-            "loneliness",
-            "perceived_reciprocal_caring",
-            "depression",
-        ];
-
-        let sentences: Vec<String> = order
-            .iter()
-            .filter_map(|key| interpretations.get(*key))
+    fn build_summary(interpretations: &BTreeMap<InterpretationKey, String>) -> String {
+        // BTreeMap iterates in InterpretationKey declaration order, which is the summary order.
+        let sentences: Vec<String> = interpretations
+            .values()
             .map(|s| {
                 let mut chars = s.chars();
                 chars.next().map_or_else(String::new, |first| {
@@ -383,16 +371,16 @@ mod tests {
 
     #[test]
     fn build_summary_handles_empty_string() {
-        let mut interpretations = HashMap::new();
-        interpretations.insert("valence".to_string(), "".to_string());
+        let mut interpretations = BTreeMap::new();
+        interpretations.insert(InterpretationKey::Valence, "".to_string());
         let summary = StateInterpreter::build_summary(&interpretations);
         assert_eq!(summary, ".");
     }
 
     #[test]
     fn build_summary_capitalizes_first_letter() {
-        let mut interpretations = HashMap::new();
-        interpretations.insert("valence".to_string(), "feeling good".to_string());
+        let mut interpretations = BTreeMap::new();
+        interpretations.insert(InterpretationKey::Valence, "feeling good".to_string());
         let summary = StateInterpreter::build_summary(&interpretations);
         assert_eq!(summary, "Feeling good.");
     }
@@ -422,9 +410,9 @@ mod tests {
         let baseline = IndividualState::new();
         let interpreter = StateInterpreter::from_state_with_baseline(&state, &baseline);
         let interpretations = interpreter.interpretations();
-        assert!(interpretations.contains_key("loneliness"));
-        assert!(interpretations.contains_key("perceived_reciprocal_caring"));
-        assert!(interpretations.contains_key("depression"));
+        assert!(interpretations.contains_key(&InterpretationKey::Loneliness));
+        assert!(interpretations.contains_key(&InterpretationKey::PerceivedReciprocalCaring));
+        assert!(interpretations.contains_key(&InterpretationKey::Depression));
     }
 
     #[test]
@@ -432,8 +420,8 @@ mod tests {
         let state = IndividualState::new();
         let interpreter = StateInterpreter::from_state(&state);
         let interpretations = interpreter.interpretations();
-        assert!(interpretations.contains_key("valence"));
-        assert!(interpretations.contains_key("arousal"));
+        assert!(interpretations.contains_key(&InterpretationKey::Valence));
+        assert!(interpretations.contains_key(&InterpretationKey::Arousal));
     }
 
     #[test]
